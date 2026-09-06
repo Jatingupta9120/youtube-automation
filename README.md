@@ -1,0 +1,75 @@
+# YouTube Automation Pipeline
+
+Topic → AI script → TTS voiceover → visuals (FFmpeg Ken Burns by default) → **manual review** → YouTube upload.
+
+Full architecture decisions are in the plan this was built from: `~/.claude/plans/breezy-finding-duckling.md`.
+
+## Design in one paragraph
+
+Every video is one `VideoJob` document in MongoDB that moves through a state machine (`queued` → `script_generating` → `script_done` → `tts_generating` → ... → `ready_for_review` → `approved` → `uploading` → `uploaded`, or `failed`/`rejected`). The Express-replacement **NestJS server** only ever creates jobs and handles the review-gate endpoints; a separate **NestJS worker** process consumes a single Redis list (`queue:pipeline`) and does all the actual generation work, pushing the next stage onto the queue itself when one finishes. The pipeline **stalls** after visuals are generated — nothing uploads to YouTube until a human calls the approve endpoint from the dashboard.
+
+Every generation stage (script, TTS, visuals) is a small adapter interface with a **free/local default** implementation and a **paid API** alternative, swapped purely via `.env` — see `packages/core/src/adapters/` and `packages/providers/src/`.
+
+## Prerequisites (local machine)
+
+- Node.js 20+
+- [Ollama](https://ollama.com) running locally with a model pulled: `ollama pull llama3.1`
+- [Piper](https://github.com/rhasspy/piper) binary + a downloaded `.onnx` voice model, for local TTS
+- `ffmpeg` on PATH (visual assembly + captions)
+- Free accounts: [MongoDB Atlas](https://www.mongodb.com/cloud/atlas/register) (M0 cluster), [Upstash](https://upstash.com) (Redis), [Cloudinary](https://cloudinary.com), [Pexels API](https://www.pexels.com/api/) key
+
+## Setup
+
+```bash
+npm install
+cp .env.example .env
+# fill in MONGODB_URI, REDIS_URL, CLOUDINARY_*, PEXELS_API_KEY at minimum
+```
+
+## Running (M0–M6: everything except the real YouTube upload)
+
+```bash
+npm run dev:server     # NestJS API on :4000
+npm run dev:worker     # consumes the pipeline queue
+npm run dev:dashboard  # React dashboard on :5173
+```
+
+Open http://localhost:5173, create a job with a topic, and watch it move through the pipeline. It will stop at **ready for review** — open the job, fill in the YouTube title, and click Approve.
+
+## Enabling the real YouTube upload (M7)
+
+1. In [Google Cloud Console](https://console.cloud.google.com), enable the **YouTube Data API v3** and create an OAuth 2.0 Client ID of type **Desktop app**.
+2. Put the client ID/secret in `.env` (`YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`).
+3. Run the one-time auth flow:
+   ```bash
+   npm run youtube:auth
+   ```
+   Follow the printed URL, approve access, and paste the resulting `YOUTUBE_REFRESH_TOKEN` into `.env`.
+4. Approving a job in the dashboard now triggers a real (default: private) upload.
+
+## Swapping in paid providers (M8)
+
+Change one env var — no code changes anywhere else:
+
+```bash
+SCRIPT_PROVIDER=anthropic   # needs ANTHROPIC_API_KEY
+TTS_PROVIDER=elevenlabs     # needs ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID
+VISUAL_PROVIDER=ai-video-gen  # stubbed — see packages/providers/src/visual/ai-video-gen.ts
+```
+
+## Repo layout
+
+```
+packages/core       shared types, adapter interfaces, Mongo model, Redis queue client
+packages/providers   concrete adapters: ollama/anthropic, piper/elevenlabs, ffmpeg-kenburns/ai-video-gen
+packages/server      NestJS API — POST /api/jobs, GET /api/jobs, approve/reject
+packages/worker      NestJS standalone app — the actual pipeline consumer
+packages/dashboard   React (Vite) — job list, job detail, review gate UI
+scripts/             one-time YouTube OAuth setup
+```
+
+## Known gaps to close before this is production-grade
+
+- Caption timing in `ffmpeg-kenburns.ts` splits the script evenly across the total duration rather than aligning to actual spoken word timing — fine for validation, will look slightly off.
+- `ai-video-gen.ts` is an unfilled stub — pick a vendor (Runway/Kling/Luma/Pika) once you're ready to spend trial credits.
+- No auth on the dashboard/API — fine for a single-user local trial, not for anything exposed beyond localhost.

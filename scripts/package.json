@@ -1,0 +1,17 @@
+{
+  "name": "@youtube-automation/scripts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "auth": "tsx youtube-auth.ts"
+  },
+  "dependencies": {
+    "@youtube-automation/core": "*",
+    "googleapis": "^144.0.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.1",
+    "typescript": "^5.6.0"
+  }
+}

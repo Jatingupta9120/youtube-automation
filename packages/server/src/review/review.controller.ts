@@ -1,0 +1,19 @@
+import { Body, Controller, Param, Post } from '@nestjs/common';
+import { ReviewService } from './review.service.js';
+import { ApproveJobDto } from './dto/approve-job.dto.js';
+import { RejectJobDto } from './dto/reject-job.dto.js';
+
+@Controller('api/jobs')
+export class ReviewController {
+  constructor(private readonly reviewService: ReviewService) {}
+
+  @Post(':id/approve')
+  approve(@Param('id') id: string, @Body() dto: ApproveJobDto) {
+    return this.reviewService.approve(id, dto);
+  }
+
+  @Post(':id/reject')
+  reject(@Param('id') id: string, @Body() dto: RejectJobDto) {
+    return this.reviewService.reject(id, dto);
+  }
+}
