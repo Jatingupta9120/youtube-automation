@@ -1,0 +1,115 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  ParseIntPipe,
+  Post,
+  UploadedFile,
+  UseInterceptors,
+  ValidationPipe,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { unlink } from 'node:fs/promises';
+import { ClipsService } from './clips.service.js';
+import { ClipSettingsDto } from './dto/clip-settings.dto.js';
+import { ApproveClipDto, CreateClipJobDto, RejectClipDto, RerenderClipDto } from './dto/clip-job.dtos.js';
+
+/**
+ * Explicit DTO type per body: tsx/esbuild (used by `npm run dev`) emits no
+ * `design:paramtypes` metadata, so the global ValidationPipe can't see the
+ * DTO class and would silently skip validation. `expectedType` makes
+ * validation independent of the transpiler.
+ */
+const body = (expectedType: new () => object) =>
+  new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, expectedType });
+
+@Controller('api/clip-jobs')
+export class ClipsController {
+  constructor(@Inject(ClipsService) private readonly clips: ClipsService) {}
+
+  @Post()
+  create(@Body(body(CreateClipJobDto)) dto: CreateClipJobDto) {
+    return this.clips.createFromUrl(dto.url, dto.settings);
+  }
+
+  /** multipart/form-data: `file` (video) + optional `settings` (JSON string). */
+  @Post('upload')
+  @UseInterceptors(FileInterceptor('file'))
+  async upload(@UploadedFile() file: Express.Multer.File | undefined, @Body('settings') settingsRaw?: string) {
+    if (!file) throw new BadRequestException('Missing "file" field with a video');
+    let settings: ClipSettingsDto | undefined;
+    try {
+      settings = await parseSettings(settingsRaw);
+    } catch (err) {
+      await unlink(file.path).catch(() => undefined);
+      throw err;
+    }
+    return this.clips.createFromUpload(file, settings);
+  }
+
+  @Get()
+  findAll() {
+    return this.clips.findAll();
+  }
+
+  @Get(':id')
+  findOne(@Param('id') id: string) {
+    return this.clips.findOne(id);
+  }
+
+  @Post(':id/retry')
+  @HttpCode(200)
+  retry(@Param('id') id: string) {
+    return this.clips.retry(id);
+  }
+
+  @Post(':id/clips/:index/approve')
+  @HttpCode(200)
+  approve(@Param('id') id: string, @Param('index', ParseIntPipe) index: number, @Body(body(ApproveClipDto)) dto: ApproveClipDto) {
+    return this.clips.approveClip(id, index, dto);
+  }
+
+  @Post(':id/clips/:index/reject')
+  @HttpCode(200)
+  reject(@Param('id') id: string, @Param('index', ParseIntPipe) index: number, @Body(body(RejectClipDto)) dto: RejectClipDto) {
+    return this.clips.rejectClip(id, index, dto);
+  }
+
+  @Post(':id/clips/:index/rerender')
+  @HttpCode(200)
+  rerender(@Param('id') id: string, @Param('index', ParseIntPipe) index: number, @Body(body(RerenderClipDto)) dto: RerenderClipDto) {
+    return this.clips.rerenderClip(id, index, dto);
+  }
+
+  @Delete(':id')
+  remove(@Param('id') id: string) {
+    return this.clips.remove(id);
+  }
+}
+
+async function parseSettings(raw?: string): Promise<ClipSettingsDto | undefined> {
+  if (raw === undefined || raw === '') return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new BadRequestException('settings must be a JSON object string');
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new BadRequestException('settings must be a JSON object');
+  }
+  const dto = plainToInstance(ClipSettingsDto, parsed);
+  const errors = await validate(dto, { whitelist: true, forbidNonWhitelisted: true });
+  if (errors.length > 0) {
+    const messages = errors.flatMap((e) => Object.values(e.constraints ?? {}).map((m) => `settings.${m}`));
+    throw new BadRequestException(messages);
+  }
+  return dto;
+}

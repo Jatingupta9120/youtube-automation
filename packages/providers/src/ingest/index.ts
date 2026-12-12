@@ -1,6 +1,10 @@
 import type { SourceIngestor } from '@youtube-automation/core';
+import { YtDlpIngestor } from './ytdlp.js';
 
-/** STUB — replaced by the ingest implementation (yt-dlp + ffprobe). */
+export { YtDlpIngestor } from './ytdlp.js';
+export { probeMedia } from './probe.js';
+
+/** yt-dlp for URLs (YouTube + ~1800 sites + direct media links), ffprobe for uploads. */
 export function resolveSourceIngestor(): SourceIngestor {
-  throw new Error('resolveSourceIngestor: not implemented yet');
+  return new YtDlpIngestor();
 }

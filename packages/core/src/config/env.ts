@@ -65,7 +65,7 @@ const envSchema = z.object({
   OPENAI_API_KEY: z.string().default(''),
 
   HIGHLIGHT_PROVIDER: z.enum(['ollama', 'anthropic', 'heuristic']).default('ollama'),
-  ANTHROPIC_MODEL: z.string().default('claude-sonnet-5-5'),
+  ANTHROPIC_MODEL: z.string().default('claude-opus-5-5'),
 
   /** Subject tracker for 9:16 reframing. */
   REFRAME_TRACKER: z.enum(['opencv-yunet', 'center']).default('opencv-yunet'),

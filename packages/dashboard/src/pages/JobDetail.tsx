@@ -22,7 +22,6 @@ export function JobDetail() {
     refresh();
     const interval = setInterval(refresh, 5_000);
     return () => clearInterval(interval);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   if (error) return <p style={{ color: 'crimson' }}>{error}</p>;
@@ -30,7 +29,7 @@ export function JobDetail() {
 
   return (
     <div style={{ maxWidth: 720, margin: '0 auto', padding: 24, fontFamily: 'sans-serif' }}>
-      <Link to="/">&larr; All jobs</Link>
+      <Link to="/topic">&larr; All jobs</Link>
       <h1>{job.topic}</h1>
       <p>
         Status: <strong>{job.status}</strong>

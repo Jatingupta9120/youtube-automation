@@ -3,12 +3,21 @@ import { Readable } from 'node:stream';
 import { google } from 'googleapis';
 import { loadEnv } from '@youtube-automation/core';
 
-export interface UploadVideoInput {
-  videoUrl: string; // Cloudinary URL — streamed, not downloaded to disk first
+export interface VideoMetadata {
   title: string;
   description?: string;
   tags?: string[];
   privacyStatus: 'private' | 'unlisted' | 'public';
+  /** YouTube category id, e.g. '22' People & Blogs, '24' Entertainment. */
+  categoryId?: string;
+}
+
+export interface UploadVideoInput extends VideoMetadata {
+  videoUrl: string; // Cloudinary URL — streamed, not downloaded to disk first
+}
+
+export interface UploadStreamInput extends VideoMetadata {
+  body: NodeJS.ReadableStream;
 }
 
 @Injectable()
@@ -31,15 +40,19 @@ export class YoutubeClient {
     return google.youtube({ version: 'v3', auth: oauth2Client });
   }
 
-  /** Streams the video straight from Cloudinary into YouTube's resumable upload — no local temp file. */
+  /** Streams the video straight from a URL into YouTube's resumable upload — no local temp file. */
   async uploadVideo(input: UploadVideoInput): Promise<{ videoId: string }> {
-    const youtube = this.getClient();
-
-    const res = await fetch(input.videoUrl);
+    const { videoUrl, ...meta } = input;
+    const res = await fetch(videoUrl);
     if (!res.ok || !res.body) {
-      throw new Error(`Failed to fetch video from Cloudinary for upload: ${res.status}`);
+      throw new Error(`Failed to fetch video for upload: ${res.status}`);
     }
-    const bodyStream = Readable.fromWeb(res.body as never);
+    return this.uploadStream({ ...meta, body: Readable.fromWeb(res.body as never) });
+  }
+
+  /** Uploads from any readable stream (local file, Cloudinary fetch, ...). */
+  async uploadStream(input: UploadStreamInput): Promise<{ videoId: string }> {
+    const youtube = this.getClient();
 
     const response = await youtube.videos.insert({
       part: ['snippet', 'status'],
@@ -48,13 +61,15 @@ export class YoutubeClient {
           title: input.title,
           description: input.description,
           tags: input.tags,
+          categoryId: input.categoryId,
         },
         status: {
           privacyStatus: input.privacyStatus,
+          selfDeclaredMadeForKids: false,
         },
       },
       media: {
-        body: bodyStream,
+        body: input.body,
       },
     });
 

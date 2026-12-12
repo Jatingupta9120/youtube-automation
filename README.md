@@ -57,6 +57,38 @@ TTS_PROVIDER=elevenlabs     # needs ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID
 VISUAL_PROVIDER=ai-video-gen  # stubbed — see packages/providers/src/visual/ai-video-gen.ts
 ```
 
+## Reels clipper (long video → N vertical Shorts)
+
+Paste a URL (YouTube or any site yt-dlp supports, or a direct .mp4 link) **or upload a file** on the dashboard home page. The worker turns it into N (default 10) 9:16 reels with face-tracked reframing, punch-in zooms and word-synced captions, and holds each one for review before uploading it as a YouTube Short.
+
+```
+ingest ─► transcribe ─► select ─► render ×N (parallel, per-clip retries) ─► review ─► upload (per clip)
+yt-dlp     faster-whisper  LLM picks     face tracking + zoom + ASS captions      human     YouTube Data API
+/ upload   (word timings)  best moments  ffmpeg 1080×1920, -14 LUFS              gate      title gets #Shorts
+```
+
+- Own Redis list `queue:clips` with a backpressured dispatcher (`CLIP_WORKER_CONCURRENCY` slots), so long clip jobs never starve the topic pipeline.
+- One clip failing never fails the job: each clip has its own status, retries and Re-render button.
+- Crash-safe: jobs heartbeat through `progress.updatedAt`, and a reconciliation sweep re-queues anything a dead worker abandoned.
+- Every stage is a swappable adapter (`packages/core/src/adapters/clipProviders.ts`), chosen in `.env`:
+
+| Stage | Free / local (default) | Paid option |
+|---|---|---|
+| Transcription | `TRANSCRIPTION_PROVIDER=faster-whisper` | `openai` (whisper-1) |
+| Moment picking | `HIGHLIGHT_PROVIDER=ollama` (or `heuristic`, no LLM) | `anthropic` (`ANTHROPIC_MODEL`) |
+| Reframing | `REFRAME_TRACKER=opencv-yunet` | — |
+| Storage | `STORAGE_DRIVER=local` (served at `/media`) | `cloudinary` |
+
+One-time setup (installs yt-dlp and warms up the Python ML env and the Whisper model through `uv`):
+
+```bash
+./scripts/setup-media-tools.sh
+```
+
+Then run the same three processes as above (`dev:server`, `dev:worker`, `dev:dashboard`) and open http://localhost:5173.
+
+Only clip videos you own or have the rights to reuse.
+
 ## Repo layout
 
 ```
