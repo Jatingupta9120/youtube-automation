@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { VideoJob } from '@youtube-automation/core';
 import { YoutubeClient } from '../youtube/client.js';
 
@@ -6,7 +6,7 @@ import { YoutubeClient } from '../youtube/client.js';
 export class UploadStageProcessor {
   private readonly logger = new Logger(UploadStageProcessor.name);
 
-  constructor(private readonly youtube: YoutubeClient) {}
+  constructor(@Inject(YoutubeClient) private readonly youtube: YoutubeClient) {}
 
   async process(jobId: string): Promise<void> {
     const job = await VideoJob.findById(jobId).exec();

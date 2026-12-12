@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { VideoJob, enqueueStage, type PipelineStage, type QueuePayload } from '@youtube-automation/core';
 import { ScriptStageProcessor } from './processors/scriptStage.js';
 import { TtsStageProcessor } from './processors/ttsStage.js';
@@ -20,10 +20,10 @@ export class PipelineService {
   private readonly logger = new Logger(PipelineService.name);
 
   constructor(
-    private readonly scriptStage: ScriptStageProcessor,
-    private readonly ttsStage: TtsStageProcessor,
-    private readonly visualStage: VisualStageProcessor,
-    private readonly uploadStage: UploadStageProcessor,
+    @Inject(ScriptStageProcessor) private readonly scriptStage: ScriptStageProcessor,
+    @Inject(TtsStageProcessor) private readonly ttsStage: TtsStageProcessor,
+    @Inject(VisualStageProcessor) private readonly visualStage: VisualStageProcessor,
+    @Inject(UploadStageProcessor) private readonly uploadStage: UploadStageProcessor,
   ) {}
 
   async handle(payload: QueuePayload): Promise<void> {

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { VideoJob } from '@youtube-automation/core';
 import { resolveVisualProvider } from '@youtube-automation/providers';
 import { CloudinaryService } from '../storage/cloudinary.service.js';
@@ -7,7 +7,7 @@ import { CloudinaryService } from '../storage/cloudinary.service.js';
 export class VisualStageProcessor {
   private readonly logger = new Logger(VisualStageProcessor.name);
 
-  constructor(private readonly cloudinary: CloudinaryService) {}
+  constructor(@Inject(CloudinaryService) private readonly cloudinary: CloudinaryService) {}
 
   async process(jobId: string): Promise<void> {
     const job = await VideoJob.findById(jobId).exec();
