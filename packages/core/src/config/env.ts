@@ -42,6 +42,33 @@ const envSchema = z.object({
   YOUTUBE_CLIENT_SECRET: z.string().default(''),
   YOUTUBE_REDIRECT_URI: z.string().default('http://localhost:4000/oauth2callback'),
   YOUTUBE_REFRESH_TOKEN: z.string().default(''),
+
+  // --- Clip (reels) pipeline -------------------------------------------------
+  /** Root for sources, transcripts, renders. Shared by server (uploads) and worker. */
+  MEDIA_DIR: z.string().default(resolve(__dirname, '../../../../data/media')),
+  /** Where rendered reels are persisted: local disk (served at /media) or Cloudinary. */
+  STORAGE_DRIVER: z.enum(['local', 'cloudinary']).default('local'),
+  MAX_UPLOAD_MB: z.coerce.number().default(4096),
+  MAX_SOURCE_DURATION_SEC: z.coerce.number().default(3 * 3600),
+  /** Parallel clip-stage slots in the worker (render is CPU-heavy; ~1 per 4 cores / 3GB RAM). */
+  CLIP_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
+
+  YT_DLP_BIN: z.string().default('yt-dlp'),
+  /** `uv` runs the Python ML sidecars (ml/*.py) in an isolated, pinned env. */
+  UV_BIN: z.string().default('uv'),
+  ML_PYTHON_VERSION: z.string().default('3.12'),
+
+  TRANSCRIPTION_PROVIDER: z.enum(['faster-whisper', 'openai']).default('faster-whisper'),
+  /** faster-whisper model: tiny | base | small | medium | large-v3 | distil-large-v3 */
+  WHISPER_MODEL: z.string().default('small'),
+  WHISPER_COMPUTE_TYPE: z.string().default('int8'),
+  OPENAI_API_KEY: z.string().default(''),
+
+  HIGHLIGHT_PROVIDER: z.enum(['ollama', 'anthropic', 'heuristic']).default('ollama'),
+  ANTHROPIC_MODEL: z.string().default('claude-sonnet-5-5'),
+
+  /** Subject tracker for 9:16 reframing. */
+  REFRAME_TRACKER: z.enum(['opencv-yunet', 'center']).default('opencv-yunet'),
 });
 
 export type Env = z.infer<typeof envSchema>;

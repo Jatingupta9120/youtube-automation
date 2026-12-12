@@ -2,3 +2,8 @@ export * from './script/index.js';
 export * from './tts/index.js';
 export * from './visual/index.js';
 export * from './stockImages/pexels.js';
+export * from './ingest/index.js';
+export * from './transcription/index.js';
+export * from './highlights/index.js';
+export * from './render/index.js';
+export * from './util/exec.js';
