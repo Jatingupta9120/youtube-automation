@@ -10,9 +10,10 @@ export default defineConfig({
     port: 5173,
     proxy: {
       // Dashboard talks ONLY to the server API — never Mongo/Redis directly.
-      '/api': apiTarget,
+      // changeOrigin: lets the target be a real https site (e.g. previewing against the hosted app).
+      '/api': { target: apiTarget, changeOrigin: true },
       // Rendered reels / thumbnails served by the API from MEDIA_DIR (local storage driver).
-      '/media': apiTarget,
+      '/media': { target: apiTarget, changeOrigin: true },
     },
   },
 });
