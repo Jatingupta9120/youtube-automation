@@ -1,5 +1,5 @@
 import { ClipJob } from '../db/models/ClipJob.js';
-import { User, startOfMonth } from '../db/models/User.js';
+import { User, isExpiredPass, startOfMonth } from '../db/models/User.js';
 import { getPlan } from './plans.js';
 
 export class QuotaError extends Error {}
@@ -15,9 +15,9 @@ export async function rollUsagePeriod(userId: string): Promise<void> {
 
 export async function getUsage(userId: string) {
   await rollUsagePeriod(userId);
-  const user = await User.findById(userId, { plan: 1, usage: 1 }).lean().exec();
+  const user = await User.findById(userId, { plan: 1, usage: 1, billing: 1 }).lean().exec();
   if (!user) throw new QuotaError('User not found');
-  const plan = getPlan(user.plan);
+  const plan = getPlan(isExpiredPass(user) ? 'free' : user.plan);
   const used = user.usage?.minutesUsed ?? 0;
   return { plan, minutesUsed: used, minutesRemaining: Math.max(0, plan.monthlyMinutes - used) };
 }

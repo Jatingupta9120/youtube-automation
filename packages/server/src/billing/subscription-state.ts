@@ -1,8 +1,8 @@
-import type { PaymentGatewayId, PlanId } from '@youtube-automation/core';
+import type { PlanId } from '@youtube-automation/core';
 
-/** A subscription's current state as any gateway reports it, in our terms. */
+/** A recurring (Stripe) subscription's current state, in our terms. Razorpay sells prepaid passes instead. */
 export interface SubscriptionState {
-  provider: PaymentGatewayId;
+  provider: 'stripe';
   plan: PlanId;
   subscriptionId: string;
   /** Stripe only. */

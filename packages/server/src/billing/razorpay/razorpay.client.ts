@@ -3,14 +3,25 @@ import { razorpayConfig, type RazorpayConfig } from '../billing.config.js';
 
 const API = 'https://api.razorpay.com/v1';
 
-/** The parts of a Razorpay subscription we read. */
-export interface RazorpaySubscription {
+type Notes = Record<string, string> | unknown[];
+
+/** The parts of a Razorpay order we read. status: created → attempted → paid. */
+export interface RazorpayOrder {
   id: string;
-  plan_id: string;
+  amount: number;
+  currency: string;
   status: string;
-  current_end?: number | null;
-  short_url?: string | null;
-  notes?: Record<string, string> | unknown[];
+  receipt?: string | null;
+  notes?: Notes;
+}
+
+/** The parts of a Razorpay payment we read. status: created → authorized → captured (or failed/refunded). */
+export interface RazorpayPayment {
+  id: string;
+  order_id?: string | null;
+  amount: number;
+  currency: string;
+  status: string;
 }
 
 export class RazorpayApiError extends Error {
@@ -24,24 +35,22 @@ export class RazorpayApiError extends Error {
 
 /** Minimal Razorpay REST client (Basic auth with key id + secret). */
 export class RazorpayClient {
-  constructor(private readonly config: RazorpayConfig) {}
+  constructor(private readonly config: Pick<RazorpayConfig, 'keyId' | 'keySecret'>) {}
 
-  createSubscription(body: {
-    plan_id: string;
-    total_count: number;
-    quantity: number;
-    customer_notify: boolean;
-    notes: Record<string, string>;
-  }): Promise<RazorpaySubscription> {
-    return this.call('POST', '/subscriptions', body);
+  createOrder(body: { amount: number; currency: string; receipt: string; notes: Record<string, string> }): Promise<RazorpayOrder> {
+    return this.call('POST', '/orders', body);
   }
 
-  fetchSubscription(id: string): Promise<RazorpaySubscription> {
-    return this.call('GET', `/subscriptions/${encodeURIComponent(id)}`);
+  fetchOrder(id: string): Promise<RazorpayOrder> {
+    return this.call('GET', `/orders/${encodeURIComponent(id)}`);
   }
 
-  cancelSubscription(id: string, atCycleEnd: boolean): Promise<RazorpaySubscription> {
-    return this.call('POST', `/subscriptions/${encodeURIComponent(id)}/cancel`, { cancel_at_cycle_end: atCycleEnd });
+  fetchPayment(id: string): Promise<RazorpayPayment> {
+    return this.call('GET', `/payments/${encodeURIComponent(id)}`);
+  }
+
+  capturePayment(id: string, amount: number, currency: string): Promise<RazorpayPayment> {
+    return this.call('POST', `/payments/${encodeURIComponent(id)}/capture`, { amount, currency });
   }
 
   private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -52,17 +61,25 @@ export class RazorpayClient {
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(20_000),
     });
-    const json = (await res.json().catch(() => ({}))) as { error?: { description?: string } };
-    if (!res.ok) throw new RazorpayApiError(res.status, `Razorpay: ${json.error?.description ?? `HTTP ${res.status}`}`);
+    const json = (await res.json().catch(() => ({}))) as { error?: { description?: string } | string };
+    if (!res.ok) {
+      const detail = typeof json.error === 'string' ? json.error : json.error?.description;
+      throw new RazorpayApiError(res.status, `Razorpay: ${detail ?? `HTTP ${res.status}`}`);
+    }
     return json as T;
   }
+}
+
+/** Read the string notes we stamped on an order (Razorpay returns [] when there are none). */
+export function notesOf(entity: { notes?: Notes }): Record<string, string> {
+  return entity.notes && !Array.isArray(entity.notes) ? entity.notes : {};
 }
 
 /** Injection token for the configured Razorpay client (fakeable in tests). */
 export const RAZORPAY = Symbol('RAZORPAY');
 
 export interface RazorpayContext {
-  client: RazorpayClient;
+  client: Pick<RazorpayClient, 'createOrder' | 'fetchOrder' | 'fetchPayment' | 'capturePayment'>;
   config: RazorpayConfig;
 }
 

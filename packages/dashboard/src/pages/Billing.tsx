@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { authApi, type GatewayOption, type ManageResult, type PaymentGatewayId } from '../api/auth';
+import { authApi, type CheckoutResult, type GatewayOption, type ManageResult, type PaymentGatewayId } from '../api/auth';
+import { openRazorpayCheckout } from '../api/razorpayCheckout';
 import { useAuth } from '../auth/AuthContext';
 
 const STATUS_MESSAGES: Record<string, { tone: 'ok' | 'muted'; text: string }> = {
@@ -40,11 +41,11 @@ export function Billing() {
     return () => window.removeEventListener('focus', onFocus);
   }, [isPro, refresh]);
 
-  async function run<T>(action: () => Promise<T>, onDone: (r: T) => void) {
+  async function run<T>(action: () => Promise<T>, onDone: (r: T) => void | Promise<void>) {
     setBusy(true);
     setError(null);
     try {
-      onDone(await action());
+      await onDone(await action());
     } catch (err) {
       setError((err as Error).message);
       void refresh();
@@ -54,12 +55,36 @@ export function Billing() {
   }
 
   const upgrade = (gateway: PaymentGatewayId) =>
-    run(() => authApi.checkout(gateway), (r) => {
-      window.location.href = r.url;
-    });
+    run(
+      async () => {
+        const started: CheckoutResult = await authApi.checkout(gateway);
+        if ('url' in started) {
+          window.location.href = started.url; // Stripe: hosted page
+          return null;
+        }
+        setInfo(null);
+        const paid = await openRazorpayCheckout(started.razorpay, {
+          businessName: config?.legal?.businessName || 'Shorts Studio',
+          onFailed: (message) => setError(`Payment failed: ${message} You can try again in the same window.`),
+        });
+        if (!paid) return 'dismissed' as const;
+        setInfo('Payment received — confirming…');
+        setError(null);
+        return authApi.verifyRazorpay(paid);
+      },
+      async (r) => {
+        if (r === null) return;
+        if (r === 'dismissed') return setInfo('Payment window closed. You have not been charged.');
+        if (r.ok) {
+          setInfo(`Payment successful — Pro is active${r.proUntil ? ` until ${formatDate(r.proUntil)}` : ''}.`);
+        } else {
+          setInfo('Payment received; it is still being confirmed. Your plan will update within a few minutes.');
+        }
+        await refresh();
+      },
+    );
 
   const manage = () => {
-    if (subscription?.provider === 'razorpay' && !window.confirm('Cancel Pro? You keep Pro until the end of the period you paid for.')) return;
     void run(authApi.manage, (r: ManageResult) => {
       if ('url' in r) window.location.href = r.url;
       else {
@@ -95,17 +120,28 @@ export function Billing() {
           </div>
           {isPro && subscription?.currentPeriodEnd && (
             <p className="muted">
-              {subscription.cancelAtPeriodEnd ? 'Ends' : 'Renews'} on {formatDate(subscription.currentPeriodEnd)} · paid via{' '}
+              {subscription.provider === 'razorpay' ? 'Pro until' : subscription.cancelAtPeriodEnd ? 'Ends on' : 'Renews on'} {formatDate(subscription.currentPeriodEnd)} · paid via{' '}
               {subscription.provider === 'razorpay' ? 'Razorpay' : 'Stripe'}
             </p>
           )}
 
           {!config?.billing ? (
             <p className="muted">Payments aren't enabled on this server yet.</p>
+          ) : isPro && subscription?.provider === 'razorpay' ? (
+            <div className="gateway-options">
+              <p className="muted">Pro passes don't renew automatically. Paying again adds more days to the end of your pass.</p>
+              {gateways
+                ?.filter((g) => g.id === 'razorpay')
+                .map((g) => (
+                  <button key={g.id} className="btn" disabled={busy} onClick={() => void upgrade(g.id)}>
+                    {busy ? 'Opening payment…' : `Extend Pro${g.priceLabel ? ` — ${g.priceLabel}` : ''}`}
+                  </button>
+                ))}
+            </div>
           ) : isPro && subscription ? (
             subscription.cancelAtPeriodEnd ? null : (
               <button className="btn" disabled={busy} onClick={manage}>
-                {subscription.provider === 'razorpay' ? 'Cancel subscription' : 'Manage subscription'}
+                Manage subscription
               </button>
             )
           ) : (
@@ -129,7 +165,7 @@ export function Billing() {
                         disabled={busy}
                         onClick={() => void upgrade(g.id)}
                       >
-                        {busy ? 'Opening checkout…' : `Pay with ${g.label}${g.priceLabel ? ` — ${g.priceLabel}` : ''}`}
+                        {busy ? 'Opening payment…' : `Pay with ${g.label}${g.priceLabel ? ` — ${g.priceLabel}` : ''}`}
                       </button>
                     ))}
                   </div>

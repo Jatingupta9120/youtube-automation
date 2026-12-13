@@ -1,3 +1,4 @@
+import type { RazorpayCheckoutOptions, RazorpaySuccess } from './razorpayCheckout';
 export interface PlanInfo {
   id: 'free' | 'pro';
   label: string;
@@ -56,6 +57,8 @@ export interface GatewayOption {
 
 export type ManageResult = { url: string } | { cancelled: true; currentPeriodEnd?: string };
 
+export type CheckoutResult = { url: string } | { razorpay: RazorpayCheckoutOptions };
+
 async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { credentials: 'same-origin', ...init });
   const body = await res.json().catch(() => ({}));
@@ -69,12 +72,18 @@ export const authApi = {
   logout: () => getJson<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
   billingOptions: () => getJson<{ gateways: GatewayOption[] }>('/api/billing/options'),
   checkout: (gateway: PaymentGatewayId) =>
-    getJson<{ url: string }>('/api/billing/checkout', {
+    getJson<CheckoutResult>('/api/billing/checkout', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ gateway }),
     }),
   manage: () => getJson<ManageResult>('/api/billing/manage', { method: 'POST' }),
+  verifyRazorpay: (payment: RazorpaySuccess) =>
+    getJson<{ ok: boolean; proUntil?: string; reason?: string }>('/api/billing/razorpay/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payment),
+    }),
   devLogin: (email: string) =>
     getJson<{ ok: true }>('/api/auth/dev-login', {
       method: 'POST',

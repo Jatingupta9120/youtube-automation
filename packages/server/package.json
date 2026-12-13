@@ -7,7 +7,9 @@
     "build": "tsc -b tsconfig.json",
     "dev": "tsx watch src/main.ts",
     "start": "node dist/main.js",
-    "typecheck": "tsc -b tsconfig.json"
+    "typecheck": "tsc -b tsconfig.json",
+    "test": "node --import tsx --test --test-concurrency=1 'test/**/*.test.ts'",
+    "typecheck:test": "tsc -p test/tsconfig.json"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.0",

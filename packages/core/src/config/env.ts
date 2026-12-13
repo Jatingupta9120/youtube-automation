@@ -52,9 +52,11 @@ const envSchema = z.object({
   RAZORPAY_KEY_ID: z.string().default(''),
   RAZORPAY_KEY_SECRET: z.string().default(''),
   RAZORPAY_WEBHOOK_SECRET: z.string().default(''),
-  /** Plan id (plan_...) of the monthly Pro plan created in the Razorpay dashboard. */
-  RAZORPAY_PRO_PLAN_ID: z.string().default(''),
-  /** Shown on the billing page, e.g. "₹799 / month". */
+  /** Price of one Pro pass in paise (₹799 = 79900). Razorpay's minimum is 100. */
+  RAZORPAY_PRO_AMOUNT_PAISE: z.coerce.number().int().min(100).default(79900),
+  /** Days of Pro one payment buys; paying again extends from the current end date. */
+  RAZORPAY_PRO_DAYS: z.coerce.number().int().min(1).max(366).default(30),
+  /** Shown on the billing page, e.g. "₹799 for 30 days". */
   RAZORPAY_PRO_PRICE_LABEL: z.string().default(''),
   GROQ_WHISPER_MODEL: z.string().default('whisper-large-v3-turbo'),
 

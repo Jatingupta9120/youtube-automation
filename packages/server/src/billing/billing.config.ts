@@ -10,8 +10,12 @@ export interface StripeConfig {
 export interface RazorpayConfig {
   keyId: string;
   keySecret: string;
+  /** Optional: without it webhooks are refused, and passes are granted from the browser's verify call alone. */
   webhookSecret: string;
-  proPlanId: string;
+  /** One Pro pass: this many paise buys this many days. */
+  amountPaise: number;
+  passDays: number;
+  currency: 'INR';
   priceLabel: string;
 }
 
@@ -30,12 +34,14 @@ export function stripeConfig(): StripeConfig | null {
 /** Razorpay settings, or null when Razorpay isn't set up. */
 export function razorpayConfig(): RazorpayConfig | null {
   const env = loadEnv();
-  if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET || !env.RAZORPAY_WEBHOOK_SECRET || !env.RAZORPAY_PRO_PLAN_ID) return null;
+  if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) return null;
   return {
     keyId: env.RAZORPAY_KEY_ID,
     keySecret: env.RAZORPAY_KEY_SECRET,
     webhookSecret: env.RAZORPAY_WEBHOOK_SECRET,
-    proPlanId: env.RAZORPAY_PRO_PLAN_ID,
+    amountPaise: env.RAZORPAY_PRO_AMOUNT_PAISE,
+    passDays: env.RAZORPAY_PRO_DAYS,
+    currency: 'INR',
     priceLabel: env.RAZORPAY_PRO_PRICE_LABEL,
   };
 }
