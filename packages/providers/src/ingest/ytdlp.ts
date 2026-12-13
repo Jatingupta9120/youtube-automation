@@ -1,6 +1,13 @@
 import { readdir } from 'node:fs/promises';
-import { join } from 'node:path';
-import type { IngestResult, IngestUrlInput, MediaProbe, SourceIngestor } from '@youtube-automation/core';
+import { basename, dirname, join } from 'node:path';
+import type {
+  FetchSectionInput,
+  IngestResult,
+  IngestUrlInput,
+  MediaProbe,
+  SourceIngestor,
+  SourceSectionFetcher,
+} from '@youtube-automation/core';
 import { loadEnv } from '@youtube-automation/core';
 import { runCommand } from '../util/exec.js';
 import { probeMedia } from './probe.js';
@@ -9,8 +16,15 @@ import { probeMedia } from './probe.js';
 const FORMAT_SELECTOR =
   'bv*[height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b';
 
+/** Audio only; sites without a separate audio stream fall back to the smallest full file. */
+const AUDIO_FORMAT_SELECTOR = 'ba[ext=m4a]/ba/b[height<=480]/b';
+
 const METADATA_TIMEOUT_MS = 2 * 60_000;
 const DOWNLOAD_TIMEOUT_MS = 3 * 60 * 60_000;
+const SECTION_TIMEOUT_MS = 15 * 60_000;
+
+/** Flags every download shares. */
+const COMMON_ARGS = ['--no-playlist', '--no-warnings', '--newline', '--no-part', '--restrict-filenames'];
 
 interface YtDlpInfo {
   title?: string;
@@ -26,7 +40,7 @@ interface YtDlpInfo {
  * binary without a shell; the URL is passed after `--` so it can never be
  * parsed as an option.
  */
-export class YtDlpIngestor implements SourceIngestor {
+export class YtDlpIngestor implements SourceIngestor, SourceSectionFetcher {
   readonly name = 'yt-dlp';
 
   async ingestUrl(input: IngestUrlInput): Promise<IngestResult> {
@@ -45,58 +59,45 @@ export class YtDlpIngestor implements SourceIngestor {
       );
     }
 
-    // 2. Download.
-    let finalPath: string | undefined;
-    // yt-dlp reports video and audio streams as separate 0→100% runs; keep the
-    // reported value monotonic so the UI bar never jumps backwards.
-    let reported = -1;
-    try {
-      await runCommand(
-        bin,
-        [
-          '--no-playlist',
-          '--no-warnings',
-          '--newline',
-          '--no-part',
-          '--restrict-filenames',
-          '-f', FORMAT_SELECTOR,
-          '--merge-output-format', 'mp4',
-          '-o', join(input.destDir, 'source.%(ext)s'),
-          '--print', 'after_move:filepath',
-          '--progress',
-          '--', url,
-        ],
-        {
-          timeoutMs: DOWNLOAD_TIMEOUT_MS,
-          captureStdout: false,
-          onStdoutLine: (line) => {
-            const pct = parseProgress(line);
-            if (pct !== undefined) {
-              const capped = Math.min(99, Math.floor(pct));
-              if (capped > reported) {
-                reported = capped;
-                input.onProgress?.(capped, `Downloading ${capped}%`);
-              }
-            } else if (line.startsWith('/') || /^[A-Za-z]:\\/.test(line)) {
-              finalPath = line.trim();
-            }
-          },
-        },
-      );
-    } catch (err) {
-      throw new Error(explainYtDlpError(err));
-    }
-
-    finalPath ??= await findSourceFile(input.destDir);
+    // 2. Download: the audio track only, or the whole video.
+    const finalPath = input.audioOnly
+      ? await download(bin, url, ['-f', AUDIO_FORMAT_SELECTOR], join(input.destDir, 'source-audio.%(ext)s'), DOWNLOAD_TIMEOUT_MS, input.onProgress)
+      : await download(
+          bin,
+          url,
+          ['-f', FORMAT_SELECTOR, '--merge-output-format', 'mp4'],
+          join(input.destDir, 'source.%(ext)s'),
+          DOWNLOAD_TIMEOUT_MS,
+          input.onProgress,
+        );
     input.onProgress?.(100, 'Download complete');
 
-    const probe = await probeMedia(finalPath);
+    const probe = await probeMedia(finalPath, { requireVideo: !input.audioOnly });
     if (probe.durationSec > input.maxDurationSec) {
       throw new Error(
         `Video is ${formatDuration(probe.durationSec)} long; the limit is ${formatDuration(input.maxDurationSec)}.`,
       );
     }
     return { ...probe, localPath: finalPath, title: info.title };
+  }
+
+  /**
+   * Downloads [startSec, endSec] of the video, cut at exactly those times
+   * (`--force-keyframes-at-cuts` re-encodes the edges), as source-section.mp4.
+   */
+  async fetchSection(input: FetchSectionInput): Promise<{ localPath: string } & MediaProbe> {
+    const url = validateUrl(input.url);
+    const bin = loadEnv().YT_DLP_BIN;
+    const range = `*${input.startSec.toFixed(2)}-${input.endSec.toFixed(2)}`;
+    const localPath = await download(
+      bin,
+      url,
+      ['-f', FORMAT_SELECTOR, '--merge-output-format', 'mp4', '--download-sections', range, '--force-keyframes-at-cuts'],
+      join(input.destDir, 'section.%(ext)s'),
+      SECTION_TIMEOUT_MS,
+      input.onProgress,
+    );
+    return { ...(await probeMedia(localPath)), localPath };
   }
 
   probe(localPath: string): Promise<MediaProbe> {
@@ -127,6 +128,47 @@ export class YtDlpIngestor implements SourceIngestor {
   }
 }
 
+/**
+ * Runs one yt-dlp download to `outputTemplate` and returns the final file path.
+ * Progress is kept monotonic (yt-dlp reports video and audio as separate 0→100% runs).
+ */
+async function download(
+  bin: string,
+  url: string,
+  formatArgs: string[],
+  outputTemplate: string,
+  timeoutMs: number,
+  onProgress?: (percent: number, message?: string) => void,
+): Promise<string> {
+  let finalPath: string | undefined;
+  let reported = -1;
+  try {
+    await runCommand(
+      bin,
+      [...COMMON_ARGS, ...formatArgs, '-o', outputTemplate, '--print', 'after_move:filepath', '--progress', '--', url],
+      {
+        timeoutMs,
+        captureStdout: false,
+        onStdoutLine: (line) => {
+          const pct = parseProgress(line);
+          if (pct !== undefined) {
+            const capped = Math.min(99, Math.floor(pct));
+            if (capped > reported) {
+              reported = capped;
+              onProgress?.(capped, `Downloading ${capped}%`);
+            }
+          } else if (line.startsWith('/') || /^[A-Za-z]:\\/.test(line)) {
+            finalPath = line.trim();
+          }
+        },
+      },
+    );
+  } catch (err) {
+    throw new Error(explainYtDlpError(err));
+  }
+  return finalPath ?? (await findDownloadedFile(dirname(outputTemplate), basename(outputTemplate).split('.')[0]));
+}
+
 function validateUrl(raw: string): string {
   let parsed: URL;
   try {
@@ -148,11 +190,11 @@ function parseProgress(line: string): number | undefined {
   return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : undefined;
 }
 
-async function findSourceFile(dir: string): Promise<string> {
+async function findDownloadedFile(dir: string, stem: string): Promise<string> {
   const files = await readdir(dir);
-  const source = files.find((f) => /^source\.(mp4|mkv|webm|mov)$/i.test(f));
-  if (!source) throw new Error('yt-dlp finished but no source file was found.');
-  return join(dir, source);
+  const found = files.find((f) => f.startsWith(`${stem}.`) && /\.(mp4|mkv|webm|mov|m4a|mp3|opus|ogg|aac)$/i.test(f));
+  if (!found) throw new Error('yt-dlp finished but no downloaded file was found.');
+  return join(dir, found);
 }
 
 function explainYtDlpError(err: unknown): string {

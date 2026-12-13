@@ -4,11 +4,13 @@ import type {
   MediaStorage,
   ReelRenderer,
   SourceIngestor,
+  SourceSectionFetcher,
   TranscriptionProvider,
 } from '@youtube-automation/core';
 import {
   resolveHighlightProvider,
   resolveReelRenderer,
+  resolveSectionFetcher,
   resolveSourceIngestor,
   resolveTranscriptionProvider,
 } from '@youtube-automation/providers';
@@ -21,6 +23,7 @@ import { MediaStorageResolver } from '../storage/mediaStorage.js';
  */
 export interface ClipProviderRegistry {
   ingestor(): SourceIngestor;
+  sectionFetcher(): SourceSectionFetcher;
   transcription(name: string): TranscriptionProvider;
   highlight(name: string): HighlightProvider;
   renderer(name: string): ReelRenderer;
@@ -35,6 +38,9 @@ export class DefaultClipProviders implements ClipProviderRegistry {
 
   ingestor(): SourceIngestor {
     return resolveSourceIngestor();
+  }
+  sectionFetcher(): SourceSectionFetcher {
+    return resolveSectionFetcher();
   }
   transcription(name: string): TranscriptionProvider {
     return resolveTranscriptionProvider(name);

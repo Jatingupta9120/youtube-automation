@@ -9,5 +9,6 @@ import { buildUploadOptions } from './upload.config.js';
   imports: [MulterModule.registerAsync({ useFactory: buildUploadOptions })],
   controllers: [ClipsController],
   providers: [ClipsService],
+  exports: [ClipsService],
 })
 export class ClipsModule {}

@@ -2,7 +2,7 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import type Stripe from 'stripe';
 import { processOnce } from '@youtube-automation/core';
 import { STRIPE, type StripeAccessor } from './stripe.provider.js';
-import { SubscriptionSyncService } from './subscription-sync.service.js';
+import { StripeSubscriptionSyncService } from './stripe-subscription-sync.service.js';
 
 type EventHandler = (event: Stripe.Event) => Promise<void>;
 
@@ -16,7 +16,7 @@ export class StripeWebhookService {
 
   constructor(
     @Inject(STRIPE) private readonly stripe: StripeAccessor,
-    @Inject(SubscriptionSyncService) private readonly subscriptions: SubscriptionSyncService,
+    @Inject(StripeSubscriptionSyncService) private readonly subscriptions: StripeSubscriptionSyncService,
   ) {
     const syncFromSubscriptionEvent: EventHandler = (e) =>
       this.subscriptions.sync((e.data.object as Stripe.Subscription).id);

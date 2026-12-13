@@ -5,6 +5,7 @@ import { ensureDir, mediaPaths, type ClipQueuePayload, type StoredAsset } from '
 import { backoffFor, CLIP_PIPELINE_CONFIG, type ClipPipelineConfig } from '../clipConfig.js';
 import { CLIP_PROVIDERS, type ClipProviderRegistry } from '../clipProviders.js';
 import { ClipJobStore } from '../clipJobStore.js';
+import { ClipSourceResolver } from '../clipSource.js';
 import { errorMessage, isNonRetryable, NonRetryableError, truncateMessage } from '../errors.js';
 import { DelayedEnqueuer, LivenessService } from '../liveness.js';
 import { buildShortsMetadata } from '../shortsMetadata.js';
@@ -28,6 +29,7 @@ export class RenderStage {
     @Inject(LivenessService) private readonly liveness: LivenessService,
     @Inject(DelayedEnqueuer) private readonly delayed: DelayedEnqueuer,
     @Inject(CLIP_PIPELINE_CONFIG) private readonly config: ClipPipelineConfig,
+    @Inject(ClipSourceResolver) private readonly sources: ClipSourceResolver,
   ) {}
 
   async run(payload: ClipQueuePayload): Promise<void> {
@@ -50,25 +52,28 @@ export class RenderStage {
     let terminal = true;
 
     try {
-      if (!job.source.localPath) throw new NonRetryableError('Job has no source file');
       if (!job.transcript?.path) throw new NonRetryableError('Job has no transcript');
       const transcript = await readTranscript(job.transcript.path);
 
       await rm(clipWork, { recursive: true, force: true });
       await ensureDir(clipWork);
 
+      // Smart URL fetch: the file may be just this clip's section, starting at offsetSec.
+      const media = await this.sources.forClip(job, clip.startSec, clip.endSec, live.onProgress);
+      const local = (t: number) => Math.max(0, t - media.offsetSec);
+
       const renderer = this.providers.renderer(job.providerConfig.renderer);
       this.logger.log(`Rendering clip ${index + 1}/${total} of job ${jobId} via ${renderer.name}`);
       const result = await renderer.render({
-        sourcePath: job.source.localPath,
-        startSec: clip.startSec,
-        endSec: clip.endSec,
-        words: wordsBetween(transcript, clip.startSec, clip.endSec),
+        sourcePath: media.path,
+        startSec: local(clip.startSec),
+        endSec: local(clip.endSec),
+        words: wordsBetween(transcript, clip.startSec, clip.endSec).map((w) => ({ ...w, start: local(w.start), end: local(w.end) })),
         hook: clip.hook || undefined,
         showHook: job.settings.showHook,
         captionStyle: job.settings.captionStyle,
         zoomIntensity: job.settings.zoomIntensity,
-        emphasisTimes: clip.emphasisTimes ?? [],
+        emphasisTimes: (clip.emphasisTimes ?? []).map(local),
         outPath: join(clipWork, 'reel.mp4'),
         thumbnailPath: join(clipWork, 'thumb.jpg'),
         workDir: clipWork,

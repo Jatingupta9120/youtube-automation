@@ -82,6 +82,10 @@ export const CLIP_LIMITS = {
   absoluteMaxClipSec: 180,
 } as const;
 
+/** What `source.localPath` contains. */
+export const SOURCE_MEDIA = ['full', 'audio'] as const;
+export type SourceMedia = (typeof SOURCE_MEDIA)[number];
+
 export interface SourceInfo {
   kind: SourceKind;
   /** Original URL (kind === 'url'). */
@@ -90,6 +94,11 @@ export interface SourceInfo {
   originalFilename?: string;
   /** Absolute path of the source media on the worker's disk (inside MEDIA_DIR). */
   localPath?: string;
+  /**
+   * 'audio': localPath holds only the audio track; each clip's video is
+   * fetched from `url` on demand (smart URL fetch). Absent = full video.
+   */
+  media?: SourceMedia;
   title?: string;
   durationSec?: number;
   width?: number;

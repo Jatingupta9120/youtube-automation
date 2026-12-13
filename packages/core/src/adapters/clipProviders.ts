@@ -17,6 +17,7 @@ export type ProgressFn = (percent: number, message?: string) => void;
 
 export interface MediaProbe {
   durationSec: number;
+  /** 0 when the file has no video stream (audio-only source). */
   width: number;
   height: number;
   fps: number;
@@ -30,6 +31,12 @@ export interface IngestUrlInput {
   destDir: string;
   /** Reject sources longer than this. */
   maxDurationSec: number;
+  /**
+   * Fetch only the audio track (enough to transcribe and pick moments). The
+   * video for each clip is fetched later, section by section. Sites without a
+   * separate audio stream still return a full file: check `hasVideo`.
+   */
+  audioOnly?: boolean;
   onProgress?: ProgressFn;
 }
 
@@ -44,6 +51,22 @@ export interface SourceIngestor {
   ingestUrl(input: IngestUrlInput): Promise<IngestResult>;
   /** Probe an already-local file (uploads). Throws if it has no video stream. */
   probe(localPath: string): Promise<MediaProbe>;
+}
+
+export interface FetchSectionInput {
+  url: string;
+  /** Absolute source seconds. */
+  startSec: number;
+  endSec: number;
+  /** Directory to write into (exists, owned by this call). */
+  destDir: string;
+  onProgress?: ProgressFn;
+}
+
+/** Downloads one time range of a remote video (the part a single reel needs). */
+export interface SourceSectionFetcher {
+  readonly name: string;
+  fetchSection(input: FetchSectionInput): Promise<{ localPath: string } & MediaProbe>;
 }
 
 // ---------------------------------------------------------------------------

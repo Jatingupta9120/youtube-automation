@@ -44,3 +44,7 @@ export function getPlan(id: PlanId | string | undefined): PlanLimits {
 }
 
 export const isSaas = (): boolean => loadEnv().APP_MODE === 'saas';
+
+/** Payment gateways a subscription can come from. Razorpay serves India, Stripe everyone else. */
+export const PAYMENT_GATEWAYS = ['stripe', 'razorpay'] as const;
+export type PaymentGatewayId = (typeof PAYMENT_GATEWAYS)[number];

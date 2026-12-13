@@ -1,5 +1,5 @@
 import { Schema, model, type InferSchemaType } from 'mongoose';
-import { PLAN_IDS } from '../../saas/plans.js';
+import { PAYMENT_GATEWAYS, PLAN_IDS } from '../../saas/plans.js';
 
 const userSchema = new Schema(
   {
@@ -15,10 +15,17 @@ const userSchema = new Schema(
       minutesUsed: { type: Number, default: 0 },
     },
     billing: {
+      /** Gateway of the current/last subscription. */
+      provider: { type: String, enum: PAYMENT_GATEWAYS },
       stripeCustomerId: String,
       stripeSubscriptionId: String,
+      razorpaySubscriptionId: String,
+      /** Razorpay subscription created for a checkout that hasn't been paid yet (reused on double-clicks). */
+      razorpayPending: { subscriptionId: String, shortUrl: String, createdAt: Date },
       status: String,
       currentPeriodEnd: Date,
+      /** The user cancelled; Pro stays until currentPeriodEnd. */
+      cancelAtPeriodEnd: Boolean,
     },
     lastLoginAt: Date,
   },
@@ -26,6 +33,7 @@ const userSchema = new Schema(
 );
 
 userSchema.index({ 'billing.stripeCustomerId': 1 }, { sparse: true });
+userSchema.index({ 'billing.razorpaySubscriptionId': 1 }, { sparse: true });
 
 export function startOfMonth(d: Date): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));

@@ -341,3 +341,20 @@ a.usage:hover { text-decoration: none; color: var(--text); }
 .billing-usage { text-align: right; }
 .upgrade-box { border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 18px; background: var(--surface-2); display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .upgrade-box ul { margin: 0; padding-left: 18px; color: var(--muted); }
+
+/* Legal pages + footer */
+.legal { max-width: 760px; line-height: 1.65; }
+.legal h1 { margin-bottom: 4px; }
+.legal h2 { font-size: 18px; margin: 28px 0 8px; }
+.legal ul { padding-left: 22px; }
+.legal li { margin: 6px 0; }
+.legal a { color: inherit; text-decoration: underline; }
+.legal-links { display: flex; gap: 16px; margin-top: 36px; }
+.site-footer {
+  display: flex; flex-wrap: wrap; gap: 18px; justify-content: center;
+  padding: 24px 16px 32px; color: var(--muted); font-size: 13px;
+}
+.site-footer a { color: var(--muted); }
+.site-footer a:hover { color: inherit; }
+
+.gateway-options { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }

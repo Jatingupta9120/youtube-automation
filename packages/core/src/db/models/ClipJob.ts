@@ -4,6 +4,7 @@ import {
   CLIP_JOB_STATUSES,
   CLIP_STATUSES,
   REEL_LAYOUTS,
+  SOURCE_MEDIA,
   ZOOM_INTENSITIES,
 } from '../../types/clipJob.js';
 
@@ -70,6 +71,7 @@ const clipJobSchema = new Schema(
       url: String,
       originalFilename: String,
       localPath: String,
+      media: { type: String, enum: SOURCE_MEDIA },
       title: String,
       durationSec: Number,
       width: Number,

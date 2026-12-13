@@ -1,3 +1,5 @@
+import { chunkedUpload } from './chunkedUpload';
+
 // Hand-mirrored from packages/core/src/types/clipJob.ts — the dashboard must
 // not import @youtube-automation/core (it drags mongoose/ioredis into the
 // browser bundle). Keep in sync by hand when the contract changes.
@@ -155,7 +157,7 @@ export interface UploadHandle {
 }
 
 /**
- * Multipart upload via XHR (fetch has no upload-progress events).
+ * Uploads a video in resumable chunks, then creates the reel job.
  * `onProgress` receives 0–1.
  */
 export function uploadClipSource(
@@ -164,26 +166,15 @@ export function uploadClipSource(
   onProgress: (fraction: number) => void,
   idempotencyKey?: string,
 ): UploadHandle {
-  const xhr = new XMLHttpRequest();
-  const promise = new Promise<ClipJob>((resolve, reject) => {
-    xhr.open('POST', '/api/clip-jobs/upload');
-    xhr.responseType = 'json';
-    if (idempotencyKey) xhr.setRequestHeader('Idempotency-Key', idempotencyKey);
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) onProgress(e.loaded / e.total);
-    };
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response as ClipJob);
-      else reject(new Error(formatError(xhr.response, xhr.status)));
-    };
-    xhr.onerror = () => reject(new Error('Network error during upload'));
-    xhr.onabort = () => reject(new DOMException('Upload cancelled', 'AbortError'));
-    const form = new FormData();
-    form.append('settings', JSON.stringify(settings));
-    form.append('file', file); // file last: lets the server read settings first
-    xhr.send(form);
+  const controller = new AbortController();
+  const promise = chunkedUpload<ClipJob>({
+    file,
+    completeBody: { settings },
+    idempotencyKey,
+    onProgress,
+    signal: controller.signal,
   });
-  return { promise, abort: () => xhr.abort() };
+  return { promise, abort: () => controller.abort() };
 }
 
 export const clipsApi = {

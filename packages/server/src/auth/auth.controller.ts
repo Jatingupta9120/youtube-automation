@@ -46,6 +46,7 @@ export class AuthController {
       billing: env.APP_MODE === 'saas' && isBillingConfigured(),
       proPriceLabel: env.PRO_PRICE_LABEL,
       plans: isSaas() ? [getPlan('free'), getPlan('pro')].map(publicPlan) : [],
+      legal: { businessName: env.LEGAL_BUSINESS_NAME, supportEmail: env.SUPPORT_EMAIL, country: env.LEGAL_COUNTRY },
     };
   }
 
@@ -59,8 +60,13 @@ export class AuthController {
     return {
       mode: 'saas',
       user,
-      subscription: billing?.billing?.stripeSubscriptionId
-        ? { status: billing.billing.status, currentPeriodEnd: billing.billing.currentPeriodEnd }
+      subscription: billing?.billing?.status
+        ? {
+            provider: billing.billing.provider ?? 'stripe',
+            status: billing.billing.status,
+            currentPeriodEnd: billing.billing.currentPeriodEnd,
+            cancelAtPeriodEnd: Boolean(billing.billing.cancelAtPeriodEnd),
+          }
         : null,
       usage: { plan: publicPlan(usage.plan), minutesUsed: usage.minutesUsed, minutesRemaining: usage.minutesRemaining },
     };

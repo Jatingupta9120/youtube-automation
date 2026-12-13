@@ -19,6 +19,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { unlink } from 'node:fs/promises';
 import { ClipsService } from './clips.service.js';
+import { parseIdempotencyKey } from '../common/idempotencyKey.js';
 import { CurrentUser, type AuthUser } from '../auth/auth.guard.js';
 import { ClipSettingsDto } from './dto/clip-settings.dto.js';
 import { ApproveClipDto, CreateClipJobDto, RejectClipDto, RerenderClipDto } from './dto/clip-job.dtos.js';
@@ -125,13 +126,4 @@ async function parseSettings(raw?: string): Promise<ClipSettingsDto | undefined>
     throw new BadRequestException(messages);
   }
   return dto;
-}
-
-/** Optional Idempotency-Key header: 8–128 URL-safe chars (a UUID is ideal). */
-function parseIdempotencyKey(raw?: string): string | undefined {
-  if (raw === undefined || raw === '') return undefined;
-  if (!/^[A-Za-z0-9_-]{8,128}$/.test(raw)) {
-    throw new BadRequestException('Idempotency-Key must be 8–128 characters of A–Z, a–z, 0–9, "-" or "_"');
-  }
-  return raw;
 }

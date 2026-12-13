@@ -48,6 +48,14 @@ const envSchema = z.object({
   STRIPE_PRO_PRICE_ID: z.string().default(''),
   /** Shown on the pricing cards, e.g. "$12 / month". */
   PRO_PRICE_LABEL: z.string().default(''),
+  // Razorpay (customers in India: UPI, cards, netbanking in INR). Any gateway left unset is simply not offered.
+  RAZORPAY_KEY_ID: z.string().default(''),
+  RAZORPAY_KEY_SECRET: z.string().default(''),
+  RAZORPAY_WEBHOOK_SECRET: z.string().default(''),
+  /** Plan id (plan_...) of the monthly Pro plan created in the Razorpay dashboard. */
+  RAZORPAY_PRO_PLAN_ID: z.string().default(''),
+  /** Shown on the billing page, e.g. "₹799 / month". */
+  RAZORPAY_PRO_PRICE_LABEL: z.string().default(''),
   GROQ_WHISPER_MODEL: z.string().default('whisper-large-v3-turbo'),
 
   MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),
@@ -90,6 +98,22 @@ const envSchema = z.object({
   CLIP_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
 
   YT_DLP_BIN: z.string().default('yt-dlp'),
+  /**
+   * How video links are downloaded. smart: audio first (to transcribe and pick
+   * moments), then only each reel's section of the video, ~70% less data.
+   * full: the whole video up front.
+   */
+  // --- Legal pages (/privacy, /terms, /refunds) ------------------------------
+  /** Who runs the service, as it should appear in the legal pages. */
+  LEGAL_BUSINESS_NAME: z.string().default('Shorts Studio'),
+  /** Contact address for support, privacy, refund and copyright requests. */
+  SUPPORT_EMAIL: z.string().default(''),
+  /** Country whose law governs the terms (e.g. India). */
+  LEGAL_COUNTRY: z.string().default(''),
+
+  URL_FETCH_MODE: z.enum(['smart', 'full']).default('smart'),
+  /** Max upload chunk the server accepts (bytes). Under Cloudflare's 100 MB request cap. */
+  UPLOAD_CHUNK_BYTES: z.coerce.number().int().min(1024 * 1024).max(90 * 1024 * 1024).default(16 * 1024 * 1024),
   /** `uv` runs the Python ML sidecars (ml/*.py) in an isolated, pinned env. */
   UV_BIN: z.string().default('uv'),
   ML_PYTHON_VERSION: z.string().default('3.12'),

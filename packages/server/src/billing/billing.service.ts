@@ -1,64 +1,72 @@
-import { BadRequestException, ConflictException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
-import { appUrl } from '../common/appUrl.js';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { PAYMENT_GATEWAYS, type PaymentGatewayId } from '@youtube-automation/core';
 import type { AuthUser } from '../auth/auth.guard.js';
-import { STRIPE, type StripeAccessor } from './stripe.provider.js';
+import { PAYMENT_GATEWAY_LIST, type ManageResult, type PaymentGateway } from './payment-gateway.js';
 import { UserBillingRepository } from './user-billing.repository.js';
 
-/** Double-clicks within this window reuse the same Checkout session (Stripe idempotency key). */
-const CHECKOUT_DEDUPE_WINDOW_MS = 10 * 60_000;
+/** Visitors from these countries are offered Razorpay first (UPI, INR). */
+const RAZORPAY_COUNTRIES = new Set(['IN']);
 
-/** User-initiated billing actions: start a Pro checkout, open the self-service portal. */
+export interface GatewayOption {
+  id: PaymentGatewayId;
+  label: string;
+  priceLabel: string;
+  recommended: boolean;
+}
+
+/** Picks the right gateway for each user action; the gateways do the provider-specific work. */
 @Injectable()
 export class BillingService {
-  constructor(
-    @Inject(STRIPE) private readonly stripe: StripeAccessor,
-    @Inject(UserBillingRepository) private readonly users: UserBillingRepository,
-  ) {}
+  private readonly gateways: Map<PaymentGatewayId, PaymentGateway>;
 
-  async createCheckout(actor: AuthUser): Promise<{ url: string }> {
-    const { client, config } = this.stripe.get();
+  constructor(
+    @Inject(PAYMENT_GATEWAY_LIST) gateways: PaymentGateway[],
+    @Inject(UserBillingRepository) private readonly users: UserBillingRepository,
+  ) {
+    this.gateways = new Map(gateways.map((g) => [g.id, g]));
+  }
+
+  /** Configured gateways, the one suited to the visitor's country first. */
+  options(country?: string): GatewayOption[] {
+    const preferred = this.preferredFor(country);
+    return [...this.gateways.values()]
+      .filter((g) => g.isConfigured())
+      .map((g) => ({ id: g.id, label: g.label, priceLabel: g.priceLabel(), recommended: g.id === preferred }))
+      .sort((a, b) => Number(b.recommended) - Number(a.recommended));
+  }
+
+  async checkout(actor: AuthUser, requested: PaymentGatewayId | undefined, country?: string): Promise<{ url: string }> {
     const profile = await this.users.getProfile(actor.id);
-    if (!profile) throw new BadRequestException('User not found');
-    if (profile.plan === 'pro' && profile.subscriptionId) {
+    if (!profile) throw new NotFoundException('User not found');
+    if (profile.hasSubscription) {
       throw new ConflictException('You are already on Pro — use "Manage subscription" to change it.');
     }
-
-    const customerId = await this.ensureCustomer(actor.id, profile.email, profile.name);
-    const window = Math.floor(Date.now() / CHECKOUT_DEDUPE_WINDOW_MS);
-    const session = await client.checkout.sessions.create(
-      {
-        mode: 'subscription',
-        customer: customerId,
-        client_reference_id: actor.id,
-        line_items: [{ price: config.proPriceId, quantity: 1 }],
-        subscription_data: { metadata: { userId: actor.id } },
-        allow_promotion_codes: true,
-        success_url: appUrl('/billing?status=success'),
-        cancel_url: appUrl('/billing?status=cancelled'),
-      },
-      { idempotencyKey: `checkout-${actor.id}-${config.proPriceId}-${window}` },
-    );
-    if (!session.url) throw new ServiceUnavailableException('Stripe did not return a checkout URL');
-    return { url: session.url };
+    const gateway = this.configured(requested ?? this.preferredFor(country));
+    return gateway.checkout({ id: actor.id, email: profile.email, name: profile.name });
   }
 
-  async createPortal(actor: AuthUser): Promise<{ url: string }> {
-    const { client } = this.stripe.get();
+  async manage(actor: AuthUser): Promise<ManageResult> {
     const profile = await this.users.getProfile(actor.id);
-    if (!profile?.customerId) throw new BadRequestException('No subscription yet — upgrade first.');
-    const portal = await client.billingPortal.sessions.create({ customer: profile.customerId, return_url: appUrl('/billing') });
-    return { url: portal.url };
+    if (!profile?.provider) throw new BadRequestException('No subscription yet — upgrade first.');
+    return this.configured(profile.provider).manage(actor.id);
   }
 
-  /** One Stripe customer per user, even under concurrent checkouts (idempotency key + compare-and-set). */
-  private async ensureCustomer(userId: string, email: string, name: string): Promise<string> {
-    const existing = (await this.users.getProfile(userId))?.customerId;
-    if (existing) return existing;
-    const { client } = this.stripe.get();
-    const customer = await client.customers.create(
-      { email, name: name || undefined, metadata: { userId } },
-      { idempotencyKey: `customer-${userId}` },
-    );
-    return this.users.attachCustomer(userId, customer.id);
+  handleWebhook(gatewayId: string, rawBody: Buffer | undefined, headers: Record<string, string | undefined>): Promise<void> {
+    if (!(PAYMENT_GATEWAYS as readonly string[]).includes(gatewayId)) throw new NotFoundException('Unknown payment gateway');
+    return this.configured(gatewayId as PaymentGatewayId).handleWebhook(rawBody, headers);
+  }
+
+  /** Razorpay for India when it's set up; otherwise whichever gateway is configured, Stripe first. */
+  private preferredFor(country?: string): PaymentGatewayId {
+    const razorpay = this.gateways.get('razorpay')?.isConfigured();
+    const stripe = this.gateways.get('stripe')?.isConfigured();
+    if (razorpay && (RAZORPAY_COUNTRIES.has((country ?? '').toUpperCase()) || !stripe)) return 'razorpay';
+    return 'stripe';
+  }
+
+  private configured(id: PaymentGatewayId): PaymentGateway {
+    const gateway = this.gateways.get(id);
+    if (!gateway?.isConfigured()) throw new ServiceUnavailableException('That payment method is not available right now.');
+    return gateway;
   }
 }

@@ -16,6 +16,7 @@ import { IngestStage, SelectStage, TranscribeStage } from './clips/stages/jobSta
 import { RenderStage, UploadStage } from './clips/stages/clipStages.js';
 import { ClipPipelineService } from './clips/clipPipeline.service.js';
 import { ClipReconciliationService } from './clips/clipReconciliation.service.js';
+import { ClipSourceResolver } from './clips/clipSource.js';
 
 @Module({
   providers: [
@@ -38,6 +39,7 @@ import { ClipReconciliationService } from './clips/clipReconciliation.service.js
     ClipJobStore,
     LivenessService,
     DelayedEnqueuer,
+    ClipSourceResolver,
     IngestStage,
     TranscribeStage,
     SelectStage,

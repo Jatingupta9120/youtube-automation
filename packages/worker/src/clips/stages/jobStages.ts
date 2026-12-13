@@ -12,6 +12,7 @@ import {
   loadEnv,
   mediaPaths,
   type MediaProbe,
+  type SourceMedia,
 } from '@youtube-automation/core';
 import { CLIP_PROVIDERS, type ClipProviderRegistry } from '../clipProviders.js';
 import { ClipJobStore, type LeanClipJob } from '../clipJobStore.js';
@@ -61,7 +62,10 @@ function assertProbeUsable(probe: MediaProbe, max: number): void {
   if (!probe.hasAudio) throw new NonRetryableError('Source has no audio stream — captions and highlight selection need speech.');
 }
 
-/** ingest: URL → yt-dlp download, or upload → move into the job dir; then probe. */
+/**
+ * ingest: URL → yt-dlp download (audio only in smart mode; each clip's video
+ * is fetched at render time), or upload → move into the job dir; then probe.
+ */
 @Injectable()
 export class IngestStage {
   private readonly logger = new Logger(IngestStage.name);
@@ -81,14 +85,18 @@ export class IngestStage {
     if (job.source.kind === 'url') {
       if (!job.source.url) throw new NonRetryableError('Job has no source URL');
       this.logger.log(`Downloading ${job.source.url} for job ${jobId}`);
+      const audioOnly = loadEnv().URL_FETCH_MODE === 'smart';
       const res = await ingestor.ingestUrl({
         url: job.source.url,
         destDir: jobDir,
         maxDurationSec,
+        audioOnly,
         onProgress: live.onProgress,
       });
       assertProbeUsable(res, maxDurationSec);
-      source = { ...res, title: res.title ?? job.source.title };
+      // A site with no separate audio stream hands back a full video even when audio was asked for.
+      const media: SourceMedia = res.width > 0 ? 'full' : 'audio';
+      source = { ...res, media, title: res.title ?? job.source.title };
     } else {
       const localPath = await this.adoptUpload(jobId, job, jobDir);
       const probe = await ingestor.probe(localPath);
@@ -102,7 +110,7 @@ export class IngestStage {
     await chargeOwner(jobId, job, Number(source.durationSec));
 
     const fields: Record<string, unknown> = {};
-    for (const key of ['localPath', 'title', 'durationSec', 'width', 'height', 'fps', 'sizeBytes'] as const) {
+    for (const key of ['localPath', 'media', 'title', 'durationSec', 'width', 'height', 'fps', 'sizeBytes'] as const) {
       if (source[key] !== undefined) fields[`source.${key}`] = source[key];
     }
 

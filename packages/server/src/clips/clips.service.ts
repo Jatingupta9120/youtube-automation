@@ -94,6 +94,15 @@ export class ClipsService {
    */
   private async checkPlan(actor: Actor, settings: ClipJobSettings): Promise<void> {
     if (!actor) return;
+    const plan = await this.assertCanStartJob(actor);
+    settings.clipCount = Math.min(settings.clipCount, plan.maxClips);
+  }
+
+  /**
+   * Throws if the actor's plan has no minutes left or no free job slot. Also
+   * used before a large upload starts, so nobody uploads 2 GB only to be refused.
+   */
+  async assertCanStartJob(actor: NonNullable<Actor>): Promise<ReturnType<typeof getPlan>> {
     const { plan, minutesRemaining } = await getUsage(actor.id);
     if (minutesRemaining <= 0) {
       throw new ForbiddenException(`You've used all ${plan.monthlyMinutes} minutes on the ${plan.label} plan this month.`);
@@ -104,7 +113,7 @@ export class ClipsService {
         `The ${plan.label} plan allows ${plan.maxActiveJobs} video${plan.maxActiveJobs > 1 ? 's' : ''} in progress at a time. Wait for one to finish.`,
       );
     }
-    settings.clipCount = Math.min(settings.clipCount, plan.maxClips);
+    return plan;
   }
 
   async createFromUrl(actor: Actor, url: string, settingsDto?: ClipSettingsDto, idempotencyKey?: string) {
@@ -117,6 +126,8 @@ export class ClipsService {
     file: { path: string; originalname: string; size: number },
     settingsDto?: ClipSettingsDto,
     idempotencyKey?: string,
+    /** false: the caller keeps ownership of the file and cleans it up (chunked uploads). */
+    { ownsFile = true }: { ownsFile?: boolean } = {},
   ) {
     const source: SourceInfo = {
       kind: 'upload',
@@ -128,11 +139,11 @@ export class ClipsService {
     try {
       const { job, created } = await this.createJobOnce(actor, source, settingsDto, idempotencyKey);
       // A repeated request returns the original job; its duplicate upload isn't needed.
-      if (!created) await unlink(file.path).catch(() => undefined);
+      if (!created && ownsFile) await unlink(file.path).catch(() => undefined);
       return job;
     } catch (err) {
       // Don't leave an orphaned multi-GB upload behind if the job couldn't be created.
-      await unlink(file.path).catch(() => undefined);
+      if (ownsFile) await unlink(file.path).catch(() => undefined);
       throw err;
     }
   }

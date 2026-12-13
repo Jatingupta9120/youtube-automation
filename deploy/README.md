@@ -25,6 +25,11 @@ cp .env.production.example .env && nano .env       # fill in every blank
 | Stripe product | "Pro", monthly recurring price → `STRIPE_PRO_PRICE_ID` |
 | Stripe webhook | `https://reels.kiwileaf.online/api/billing/webhook`, events `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted` → signing secret into `STRIPE_WEBHOOK_SECRET` |
 | Stripe customer portal | Settings → Billing → Customer portal: enable cancel + update payment method |
+| Razorpay API keys | Dashboard → Account & Settings → API Keys → `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` |
+| Razorpay plan | Subscriptions → Plans → New plan: "Pro", monthly, e.g. ₹799 → plan id into `RAZORPAY_PRO_PLAN_ID` |
+| Razorpay webhook | Account & Settings → Webhooks: `https://reels.kiwileaf.online/api/billing/webhook/razorpay`, a secret you choose → `RAZORPAY_WEBHOOK_SECRET`, events: all `subscription.*` |
+
+Visitors from India (Cloudflare's country header) see Razorpay first; everyone else sees Stripe. Either gateway can be left unset.
 
 ## 4. Start
 ```bash

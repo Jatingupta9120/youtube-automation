@@ -6,6 +6,7 @@ import { JobList } from './pages/JobList';
 import { JobDetail } from './pages/JobDetail';
 import { ReelsHome } from './pages/ReelsHome';
 import { ReelJobDetail } from './pages/ReelJobDetail';
+import { LegalFooter, PrivacyPolicy, RefundPolicy, TermsOfService, isLegalPath } from './pages/Legal';
 
 export function App() {
   return (
@@ -24,11 +25,29 @@ function Shell() {
   if (auth.loading) return <div className="page muted">Loading…</div>;
   if (auth.error) return <div className="page"><div className="alert alert-error">Can't reach the server: {auth.error}</div></div>;
 
+  // Legal pages are public: Google and payment providers check them without signing in.
+  if (isLegalPath(pathname)) {
+    return (
+      <>
+        <TopNav />
+        <main>
+          <Routes>
+            <Route path="/privacy" element={<PrivacyPolicy />} />
+            <Route path="/terms" element={<TermsOfService />} />
+            <Route path="/refunds" element={<RefundPolicy />} />
+          </Routes>
+        </main>
+        <LegalFooter />
+      </>
+    );
+  }
+
   if (needsLogin(auth)) {
     return (
       <>
         <TopNav />
         <main>{pathname === '/login' ? <Login /> : <Navigate to="/login" replace />}</main>
+        <LegalFooter />
       </>
     );
   }
@@ -49,6 +68,7 @@ function Shell() {
           <Route path="*" element={<div className="page muted">Page not found.</div>} />
         </Routes>
       </main>
+      <LegalFooter />
     </>
   );
 }
