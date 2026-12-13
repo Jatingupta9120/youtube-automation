@@ -22,6 +22,7 @@ Every generation stage (script, TTS, visuals) is a small adapter interface with 
 
 ```bash
 npm install
+npm run build      # worker/server import the packages' compiled dist/ — re-run after pulling changes
 cp .env.example .env
 # fill in MONGODB_URI, REDIS_URL, CLOUDINARY_*, PEXELS_API_KEY at minimum
 ```
@@ -77,6 +78,14 @@ yt-dlp     faster-whisper  LLM picks     face tracking + zoom + ASS captions    
 | Transcription | `TRANSCRIPTION_PROVIDER=faster-whisper` | `openai` (whisper-1) |
 | Moment picking | `HIGHLIGHT_PROVIDER=ollama` (or `heuristic`, no LLM) | `anthropic` (`ANTHROPIC_MODEL`) |
 | Reframing | `REFRAME_TRACKER=opencv-yunet` | — |
+
+Default open-source models, benchmarked on a 16-core / 8GB-RAM / no-GPU machine:
+
+| Step | Model | Why this one |
+|---|---|---|
+| Transcription | Whisper **large-v3-turbo** (faster-whisper, int8) | Near large-v3 accuracy, 99 languages incl. Hindi, ~2.5× realtime on CPU; only ~15% slower than `small`, which dropped whole phrases in testing. large-v3 doesn't fit in 8GB alongside the rest. |
+| Moment picking | **Qwen3.5 4B** (Ollama, thinking off) | Clearly better titles and hooks than Llama 3.2 3B. Gemma 4 E4B (5.5GB+) doesn't fit in 8GB RAM next to Whisper and the renderer. |
+| Face detection | OpenCV **YuNet** | 230KB, fast on CPU, robust to profile faces. |
 | Storage | `STORAGE_DRIVER=local` (served at `/media`) | `cloudinary` |
 
 One-time setup (installs yt-dlp and warms up the Python ML env and the Whisper model through `uv`):

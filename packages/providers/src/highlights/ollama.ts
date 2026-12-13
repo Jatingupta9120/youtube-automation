@@ -1,9 +1,12 @@
 import { loadEnv } from '@youtube-automation/core';
 import { CLIPS_JSON_SCHEMA, LlmHighlightProvider, buildRepairPrompt, estimateTokens, type ChunkPlan, type CompletionRequest } from './llm.js';
 import { clamp } from './postprocess.js';
+import http from 'node:http';
+import https from 'node:https';
 
-const REQUEST_TIMEOUT_MS = 10 * 60_000; // CPU inference on a long chunk can be slow
-const MAX_OUTPUT_TOKENS = 2048;
+const REQUEST_TIMEOUT_MS = 15 * 60_000; // whole-call cap; CPU inference on a long chunk can be slow
+/** ~130 tokens per candidate × up to 15 candidates, with headroom. Bounded fields keep real output well below. */
+const MAX_OUTPUT_TOKENS = 4096;
 
 /**
  * Small local models under a JSON grammar tend to close the array after one
@@ -12,10 +15,23 @@ const MAX_OUTPUT_TOKENS = 2048;
  */
 function ollamaSchema(requested: number) {
   const clips = CLIPS_JSON_SCHEMA.properties.clips;
-  return {
-    ...CLIPS_JSON_SCHEMA,
-    properties: { clips: { ...clips, minItems: Math.max(1, requested), maxItems: Math.max(1, requested) } },
+  const p = clips.items.properties;
+  // Every string/array is bounded: an unbounded field lets a small model loop
+  // inside it (e.g. appending emphasis timestamps) until num_predict truncates
+  // the JSON. Limits are a little above what post-processing keeps.
+  const items = {
+    ...clips.items,
+    properties: {
+      ...p,
+      title: { ...p.title, maxLength: 90 },
+      hook: { ...p.hook, maxLength: 80 },
+      reason: { ...p.reason, maxLength: 220 },
+      hashtags: { ...p.hashtags, items: { type: 'string', maxLength: 30 }, maxItems: 5 },
+      emphasis: { ...p.emphasis, maxItems: 6 },
+    },
   };
+  const n = Math.max(1, requested);
+  return { ...CLIPS_JSON_SCHEMA, properties: { clips: { ...clips, items, minItems: n, maxItems: n } } };
 }
 
 /**
@@ -54,33 +70,101 @@ export class OllamaHighlightProvider extends LlmHighlightProvider {
     const promptTokens = estimateTokens(messages.map((m) => m.content).join('\n'));
     const numCtx = clamp(Math.ceil((promptTokens + MAX_OUTPUT_TOKENS + 512) / 4096) * 4096, 8192, 32768);
 
-    const res = await fetch(`${env.OLLAMA_HOST}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      body: JSON.stringify({
-        model: env.OLLAMA_MODEL,
-        messages,
-        stream: false,
-        format: ollamaSchema(req.chunk.requested),
-        keep_alive: '10m',
-        options: { temperature: 0.2, num_ctx: numCtx, num_predict: MAX_OUTPUT_TOKENS },
-      }),
+    const body = JSON.stringify({
+      model: env.OLLAMA_MODEL,
+      messages,
+      stream: true,
+      format: ollamaSchema(req.chunk.requested),
+      // Reasoning models (qwen3.x, gemma4) would otherwise emit minutes of hidden
+      // thinking on CPU before the JSON; the schema-constrained task doesn't need it.
+      think: false,
+      keep_alive: '1m', // free ~3GB RAM soon after selection so transcription/renders aren't starved
+      options: {
+        temperature: 0.2,
+        repeat_penalty: 1.1, // discourages degenerate repetition loops in small quantized models
+        num_ctx: numCtx,
+        num_predict: MAX_OUTPUT_TOKENS,
+      },
     });
-    if (!res.ok) {
-      throw new Error(`Ollama /api/chat failed: ${res.status} ${(await res.text()).slice(0, 500)}`);
-    }
-    const data = (await res.json()) as {
+    const stream = await postStreaming(`${env.OLLAMA_HOST}/api/chat`, body, REQUEST_TIMEOUT_MS);
+
+    interface Line {
       message?: { content?: string };
+      done?: boolean;
+      done_reason?: string;
+      error?: string;
       prompt_eval_count?: number;
       eval_count?: number;
       total_duration?: number;
+    }
+    let content = '';
+    let final: Line = {};
+    let buf = '';
+    const decoder = new TextDecoder();
+    const handle = (raw: string) => {
+      if (!raw.trim()) return;
+      const line = JSON.parse(raw) as Line;
+      if (line.error) throw new Error(`Ollama error: ${line.error}`);
+      content += line.message?.content ?? '';
+      if (line.done) final = line;
     };
+    for await (const chunk of stream) {
+      buf += decoder.decode(chunk, { stream: true });
+      let nl: number;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        handle(buf.slice(0, nl));
+        buf = buf.slice(nl + 1);
+      }
+    }
+    handle(buf + decoder.decode());
+
     console.info(
       `[highlights:ollama] chunk ${req.chunk.index}${req.repair ? ' (repair)' : ''}: model=${env.OLLAMA_MODEL} ` +
-        `num_ctx=${numCtx} prompt_tokens=${data.prompt_eval_count ?? '?'} output_tokens=${data.eval_count ?? '?'} ` +
-        `time=${data.total_duration ? (data.total_duration / 1e9).toFixed(1) : '?'}s`,
+        `num_ctx=${numCtx} prompt_tokens=${final.prompt_eval_count ?? '?'} output_tokens=${final.eval_count ?? '?'} ` +
+        `time=${final.total_duration ? (final.total_duration / 1e9).toFixed(1) : '?'}s done=${final.done_reason ?? '?'}`,
     );
-    return data.message?.content ?? '';
+    if (final.done_reason === 'length') {
+      throw new Error(`Ollama output hit num_predict=${MAX_OUTPUT_TOKENS} (truncated JSON)`);
+    }
+    return content;
   }
+}
+
+/**
+ * POST and return the response body as a stream, using node:http directly.
+ *
+ * Not global fetch: undici enforces a hidden 300s headersTimeout, and Ollama
+ * sends no headers until the model is loaded (cold load of a 3–4GB model on a
+ * RAM-tight box can exceed 5 min). Here the only limit is our own overall
+ * timeout, which also covers the body.
+ */
+function postStreaming(url: string, body: string, timeoutMs: number): Promise<AsyncIterable<Buffer>> {
+  const u = new URL(url);
+  const client = u.protocol === 'https:' ? https : http;
+  return new Promise((resolve, reject) => {
+    const req = client.request(
+      u,
+      { method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } },
+      (res) => {
+        if ((res.statusCode ?? 0) >= 400) {
+          let text = '';
+          res.setEncoding('utf8');
+          res.on('data', (c: string) => (text += c));
+          res.on('end', () => reject(new Error(`Ollama /api/chat failed: ${res.statusCode} ${text.slice(0, 500)}`)));
+          return;
+        }
+        res.on('close', () => clearTimeout(timer));
+        resolve(res);
+      },
+    );
+    const timer = setTimeout(
+      () => req.destroy(new Error(`Ollama request timed out after ${Math.round(timeoutMs / 1000)}s`)),
+      timeoutMs,
+    );
+    req.on('error', (err) => {
+      clearTimeout(timer);
+      reject(new Error(`Ollama request failed (${url}): ${err.message}`));
+    });
+    req.end(body);
+  });
 }

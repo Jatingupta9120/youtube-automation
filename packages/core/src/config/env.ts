@@ -25,7 +25,7 @@ const envSchema = z.object({
 
   SCRIPT_PROVIDER: z.enum(['ollama', 'anthropic']).default('ollama'),
   OLLAMA_HOST: z.string().default('http://localhost:11434'),
-  OLLAMA_MODEL: z.string().default('llama3.1'),
+  OLLAMA_MODEL: z.string().default('qwen3.5:4b'),
   ANTHROPIC_API_KEY: z.string().default(''),
 
   TTS_PROVIDER: z.enum(['piper', 'elevenlabs']).default('piper'),
@@ -59,8 +59,8 @@ const envSchema = z.object({
   ML_PYTHON_VERSION: z.string().default('3.12'),
 
   TRANSCRIPTION_PROVIDER: z.enum(['faster-whisper', 'openai']).default('faster-whisper'),
-  /** faster-whisper model: tiny | base | small | medium | large-v3 | distil-large-v3 */
-  WHISPER_MODEL: z.string().default('small'),
+  /** faster-whisper model. large-v3-turbo: near large-v3 accuracy, 99 languages, ~2.5x realtime on 16 CPU cores. */
+  WHISPER_MODEL: z.string().default('large-v3-turbo'),
   WHISPER_COMPUTE_TYPE: z.string().default('int8'),
   OPENAI_API_KEY: z.string().default(''),
 
