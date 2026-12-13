@@ -16,11 +16,16 @@
     "dev:dashboard": "npm run dev --workspace=@youtube-automation/dashboard",
     "youtube:auth": "npm run auth --workspace=@youtube-automation/scripts",
     "lint": "eslint . --ext .ts,.tsx",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "setup": "bash scripts/setup.sh",
+    "start": "concurrently -k -n server,worker,dashboard -c blue,magenta,green \"npm:dev:server\" \"npm:dev:worker\" \"npm:dev:dashboard\"",
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down"
   },
   "devDependencies": {
     "@typescript-eslint/eslint-plugin": "^8.0.0",
     "@typescript-eslint/parser": "^8.0.0",
+    "concurrently": "^9.2.5",
     "eslint": "^9.0.0",
     "typescript": "^5.6.0"
   }

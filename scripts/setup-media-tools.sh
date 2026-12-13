@@ -13,7 +13,8 @@ if [[ -f "$REPO_ROOT/.env" ]]; then
   # Only the vars this script needs; avoids sourcing the whole file.
   for var in UV_BIN ML_PYTHON_VERSION WHISPER_MODEL WHISPER_COMPUTE_TYPE YT_DLP_BIN OLLAMA_MODEL HIGHLIGHT_PROVIDER; do
     line="$(grep -E "^${var}=" "$REPO_ROOT/.env" | tail -1 || true)"
-    [[ -n "$line" && -z "${!var:-}" ]] && export "$var=${line#*=}"
+    val="${line#*=}"; val="${val%%#*}"; val="${val%"${val##*[![:space:]]}"}"  # drop inline comment + trailing spaces
+    [[ -n "$line" && -n "$val" && -z "${!var:-}" ]] && export "$var=$val"
   done
 fi
 UV_BIN="${UV_BIN:-uv}"

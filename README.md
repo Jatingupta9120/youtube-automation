@@ -1,8 +1,57 @@
-# YouTube Automation Pipeline
+# YouTube Automation
 
-Topic → AI script → TTS voiceover → visuals (FFmpeg Ken Burns by default) → **manual review** → YouTube upload.
+Turn one long video into **10 vertical Shorts/Reels**, automatically: it finds the best moments, crops to 9:16 following the speaker's face, adds punch-in zooms and word-by-word captions, and lets you review each one before it's uploaded to YouTube.
 
-Full architecture decisions are in the plan this was built from: `~/.claude/plans/breezy-finding-duckling.md`.
+It also has a second mode, **topic → finished video** (AI script → voiceover → visuals).
+
+Everything runs **on your own computer with free, open-source AI models**. No paid API keys are needed.
+
+> Only clip videos you own or have the rights to reuse.
+
+## Quick start
+
+**You need:** Linux, macOS or Windows (WSL2) · 16 GB RAM recommended (8 GB minimum) · ~10 GB free disk.
+
+Install these first:
+
+| Tool | Install |
+|---|---|
+| Node.js 20+ | https://nodejs.org |
+| Docker | https://docs.docker.com/get-docker/ (keep it running) |
+| ffmpeg | Ubuntu: `sudo apt install ffmpeg` · macOS: `brew install ffmpeg` |
+| uv (Python runner) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
+| Ollama (local AI) | https://ollama.com |
+
+Then:
+
+```bash
+git clone https://github.com/Jatingupta9120/youtube-automation.git
+cd youtube-automation
+npm run setup     # one time: installs everything, starts the database, downloads AI models (~5 GB)
+npm start         # starts the app
+```
+
+Open **http://localhost:5173**, paste a YouTube link (or upload a video file), choose how many reels, and wait. Each reel stops at **review** so you can approve or re-render it.
+
+**How long does it take?** On a normal laptop CPU, a 1-hour video into 10 reels takes roughly 30–90 minutes. Shorter videos are much faster.
+
+### Optional settings (`.env`)
+
+The defaults work without changes. Edit `.env` only if you want to:
+
+- **Upload to YouTube automatically:** see [Enabling the real YouTube upload](#enabling-the-real-youtube-upload-m7). Without it you can still download the finished reels and post them yourself.
+- **Go faster with paid APIs:** `TRANSCRIPTION_PROVIDER=openai` + `OPENAI_API_KEY`, and/or `HIGHLIGHT_PROVIDER=anthropic` + `ANTHROPIC_API_KEY`.
+- **Run on a weaker machine:** `WHISPER_MODEL=small` and `HIGHLIGHT_PROVIDER=heuristic` (no LLM).
+
+Stop the database with `npm run db:down`.
+
+### Troubleshooting
+
+- **YouTube links fail with "Sign in to confirm you're not a bot":** re-run `bash scripts/setup-media-tools.sh` to update yt-dlp, or upload the file instead.
+- **"ollama not found" or highlight errors:** make sure Ollama is running (`ollama serve`), or set `HIGHLIGHT_PROVIDER=heuristic`.
+- **Port already in use:** something else uses 4000, 5173, 27018 or 6380. Stop it, or change `PORT` / the ports in `docker-compose.yml` and `.env`.
+
+---
 
 ## Design in one paragraph
 
@@ -10,32 +59,15 @@ Every video is one `VideoJob` document in MongoDB that moves through a state mac
 
 Every generation stage (script, TTS, visuals) is a small adapter interface with a **free/local default** implementation and a **paid API** alternative, swapped purely via `.env` — see `packages/core/src/adapters/` and `packages/providers/src/`.
 
-## Prerequisites (local machine)
+## Topic → video mode: extra requirements
 
-- Node.js 20+
-- [Ollama](https://ollama.com) running locally with a model pulled: `ollama pull llama3.1`
-- [Piper](https://github.com/rhasspy/piper) binary + a downloaded `.onnx` voice model, for local TTS
-- `ffmpeg` on PATH (visual assembly + captions)
-- Free accounts: [MongoDB Atlas](https://www.mongodb.com/cloud/atlas/register) (M0 cluster), [Upstash](https://upstash.com) (Redis), [Cloudinary](https://cloudinary.com), [Pexels API](https://www.pexels.com/api/) key
+The reels clipper needs nothing beyond the quick start. The topic → video mode additionally needs:
 
-## Setup
+- [Piper](https://github.com/rhasspy/piper) binary + a downloaded `.onnx` voice model (`PIPER_BINARY_PATH`, `PIPER_VOICE_MODEL_PATH`), for local TTS
+- A free [Pexels API](https://www.pexels.com/api/) key (`PEXELS_API_KEY`) for stock footage
+- A free [Cloudinary](https://cloudinary.com) account (`CLOUDINARY_*`) for asset storage
 
-```bash
-npm install
-npm run build      # worker/server import the packages' compiled dist/ — re-run after pulling changes
-cp .env.example .env
-# fill in MONGODB_URI, REDIS_URL, CLOUDINARY_*, PEXELS_API_KEY at minimum
-```
-
-## Running (M0–M6: everything except the real YouTube upload)
-
-```bash
-npm run dev:server     # NestJS API on :4000
-npm run dev:worker     # consumes the pipeline queue
-npm run dev:dashboard  # React dashboard on :5173
-```
-
-Open http://localhost:5173, create a job with a topic, and watch it move through the pipeline. It will stop at **ready for review** — open the job, fill in the YouTube title, and click Approve.
+`npm start` runs the server (:4000), worker and dashboard (:5173) together; `npm run dev:server` / `dev:worker` / `dev:dashboard` run them separately. Re-run `npm run build` after pulling changes. Create a job with a topic; it stops at **ready for review** until you fill in the YouTube title and click Approve.
 
 ## Enabling the real YouTube upload (M7)
 
@@ -94,7 +126,7 @@ One-time setup (installs yt-dlp and warms up the Python ML env and the Whisper m
 ./scripts/setup-media-tools.sh
 ```
 
-Then run the same three processes as above (`dev:server`, `dev:worker`, `dev:dashboard`) and open http://localhost:5173.
+(`npm run setup` already runs this.) Then `npm start` and open http://localhost:5173.
 
 Only clip videos you own or have the rights to reuse.
 
@@ -114,3 +146,7 @@ scripts/             one-time YouTube OAuth setup
 - Caption timing in `ffmpeg-kenburns.ts` splits the script evenly across the total duration rather than aligning to actual spoken word timing — fine for validation, will look slightly off.
 - `ai-video-gen.ts` is an unfilled stub — pick a vendor (Runway/Kling/Luma/Pika) once you're ready to spend trial credits.
 - No auth on the dashboard/API — fine for a single-user local trial, not for anything exposed beyond localhost.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Bundled fonts are SIL OFL 1.1 and the YuNet model is MIT (see `assets/README.md`).
