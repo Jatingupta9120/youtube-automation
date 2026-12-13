@@ -22,8 +22,9 @@ need_tunnel() { [ -f deploy/cloudflared/config.yml ] || { echo "Missing deploy/c
 mongo_up() { dc up -d --wait mongo >&2; }
 
 case "${1:-up}" in
-  up)    need_tunnel; dc up -d --build && dc ps ;;
-  build) dc build ;;
+  # server and worker share one image: build it once (parallel builds race on the tag), then start without rebuilding.
+  up)    need_tunnel; dc build server && dc up -d --no-build && dc ps ;;
+  build) dc build server ;;
   down)  dc down ;;
   logs)  dc logs -f --tail=100 server worker cloudflared ;;
   ps)    dc ps ;;
