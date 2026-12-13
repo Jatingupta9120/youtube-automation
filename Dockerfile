@@ -43,8 +43,8 @@ COPY assets assets
 # yt-dlp, plus the face-tracking Python env (OpenCV) pre-installed so the first job doesn't wait for it.
 RUN uv tool install yt-dlp \
  && uv run --quiet --python 3.12 --script ml/track_subjects.py --help > /dev/null \
- && mkdir -p /data/media \
- && chown -R node:node /data /opt/uv
+ && mkdir -p /data/media /home/node/.cache \
+ && chown -R node:node /data /opt/uv /home/node/.cache
 
 USER node
 EXPOSE 4000

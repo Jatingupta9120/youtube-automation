@@ -42,6 +42,9 @@ services:
   worker:
     <<: *app
     command: ["node", "packages/worker/dist/main.js"]
+    volumes:
+      - media:/data/media
+      - ml-cache:/home/node/.cache # Whisper model + Python envs survive restarts
     healthcheck: { disable: true }
     stop_grace_period: 70s # lets in-flight renders finish (worker shutdownGraceMs = 60s)
 
@@ -70,6 +73,7 @@ services:
 
 volumes:
   media:
+  ml-cache:
   mongo-data:
   redis-data:
   caddy-data:
