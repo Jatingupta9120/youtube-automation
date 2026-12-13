@@ -1,8 +1,10 @@
+import { AdminOnly } from '../auth/auth.guard.js';
 import { Body, Controller, Get, Inject, Param, Post, Query } from '@nestjs/common';
 import type { VideoJobStatus } from '@youtube-automation/core';
 import { JobsService } from './jobs.service.js';
 import { CreateJobDto } from './dto/create-job.dto.js';
 
+@AdminOnly()
 @Controller('api/jobs')
 export class JobsController {
   // Explicit @Inject token: tsx/esbuild (used for `dev`) doesn't emit TS's

@@ -2,7 +2,11 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { access, rm } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import {
+  QuotaError,
+  User,
+  chargeJobMinutes,
   enqueueClipStage,
+  getPlan,
   enqueueClipStages,
   ensureDir,
   loadEnv,
@@ -28,12 +32,30 @@ const formatDuration = (sec: number) => {
   return h ? `${h}h${String(m).padStart(2, '0')}m` : `${m}m`;
 };
 
-function assertProbeUsable(probe: MediaProbe): void {
-  const max = loadEnv().MAX_SOURCE_DURATION_SEC;
+/** Longest source this job may ingest: the server cap, tightened by the owner's plan. */
+async function maxDurationFor(job: LeanClipJob): Promise<number> {
+  const serverMax = loadEnv().MAX_SOURCE_DURATION_SEC;
+  if (!job.userId) return serverMax;
+  const user = await User.findById(job.userId, { plan: 1 }).lean().exec();
+  return Math.min(serverMax, getPlan(user?.plan).maxSourceMinutes * 60);
+}
+
+/** Charge the owner's monthly minutes once the real duration is known (saas jobs only). */
+async function chargeOwner(jobId: string, job: LeanClipJob, durationSec: number): Promise<void> {
+  if (!job.userId) return;
+  try {
+    await chargeJobMinutes(jobId, String(job.userId), durationSec);
+  } catch (err) {
+    if (err instanceof QuotaError) throw new NonRetryableError(err.message);
+    throw err;
+  }
+}
+
+function assertProbeUsable(probe: MediaProbe, max: number): void {
   if (!(probe.durationSec > 0)) throw new NonRetryableError('Source has no readable duration — is it a valid video?');
   if (probe.durationSec > max) {
     throw new NonRetryableError(
-      `Source video is too long (${formatDuration(probe.durationSec)}); the maximum is ${formatDuration(max)} (MAX_SOURCE_DURATION_SEC).`,
+      `Source video is too long (${formatDuration(probe.durationSec)}); the maximum is ${formatDuration(max)}.`,
     );
   }
   if (!probe.hasAudio) throw new NonRetryableError('Source has no audio stream — captions and highlight selection need speech.');
@@ -53,6 +75,7 @@ export class IngestStage {
     const jobId = String(job._id);
     const jobDir = await ensureDir(mediaPaths.jobDir(jobId));
     const ingestor = this.providers.ingestor();
+    const maxDurationSec = await maxDurationFor(job);
 
     let source: Record<string, unknown>;
     if (job.source.kind === 'url') {
@@ -61,20 +84,22 @@ export class IngestStage {
       const res = await ingestor.ingestUrl({
         url: job.source.url,
         destDir: jobDir,
-        maxDurationSec: loadEnv().MAX_SOURCE_DURATION_SEC,
+        maxDurationSec,
         onProgress: live.onProgress,
       });
-      assertProbeUsable(res);
+      assertProbeUsable(res, maxDurationSec);
       source = { ...res, title: res.title ?? job.source.title };
     } else {
       const localPath = await this.adoptUpload(jobId, job, jobDir);
       const probe = await ingestor.probe(localPath);
-      assertProbeUsable(probe);
+      assertProbeUsable(probe, maxDurationSec);
       const fallbackTitle = job.source.originalFilename
         ? basename(job.source.originalFilename, extname(job.source.originalFilename))
         : undefined;
       source = { ...probe, localPath, title: job.source.title ?? fallbackTitle };
     }
+
+    await chargeOwner(jobId, job, Number(source.durationSec));
 
     const fields: Record<string, unknown> = {};
     for (const key of ['localPath', 'title', 'durationSec', 'width', 'height', 'fps', 'sizeBytes'] as const) {

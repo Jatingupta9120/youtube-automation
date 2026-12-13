@@ -41,6 +41,8 @@ export interface LeanClip {
 
 export interface LeanClipJob {
   _id: unknown;
+  /** Owner in APP_MODE=saas; absent for local jobs. */
+  userId?: unknown;
   status: ClipJobStatus;
   source: SourceInfo;
   settings: ClipJobSettings;

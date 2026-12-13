@@ -11,8 +11,35 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRootEnvPath = resolve(__dirname, '../../../../.env');
 loadDotenv({ path: repoRootEnvPath });
 
+const bool = (dflt: 'true' | 'false') =>
+  z
+    .enum(['true', 'false', '1', '0', ''])
+    .default(dflt)
+    .transform((v) => v === 'true' || v === '1');
+
 const envSchema = z.object({
   PORT: z.coerce.number().default(4000),
+
+  // --- Hosted (SaaS) mode ------------------------------------------------------
+  /** local = single-user open-source tool (no login, no limits). saas = multi-user hosted service. */
+  APP_MODE: z.enum(['local', 'saas']).default('local'),
+  /** Public origin of the dashboard, e.g. https://app.example.com (OAuth redirects + links). */
+  APP_URL: z.string().default('http://localhost:5173'),
+  /** HMAC key for session cookies. Required in saas mode (min 32 chars). */
+  SESSION_SECRET: z.string().default(''),
+  GOOGLE_OAUTH_CLIENT_ID: z.string().default(''),
+  GOOGLE_OAUTH_CLIENT_SECRET: z.string().default(''),
+  /** Dev/testing only: allows POST /api/auth/dev-login {email} without Google. Never enable in production. */
+  AUTH_DEV_LOGIN: bool('false'),
+  /** Comma-separated emails that get the admin role (topic pipeline, all jobs). */
+  ADMIN_EMAILS: z.string().default(''),
+  /** Transcription for hosted jobs. groq = hosted open-source Whisper (cheap, fast). */
+  SAAS_TRANSCRIPTION_PROVIDER: z.string().default('groq'),
+  /** Highlight provider per plan: ollama | heuristic | anthropic | anthropic:<model-id>. */
+  PLAN_FREE_HIGHLIGHT: z.string().default('anthropic:claude-haiku-5-5'),
+  PLAN_PRO_HIGHLIGHT: z.string().default('anthropic:claude-sonnet-5-5'),
+  GROQ_API_KEY: z.string().default(''),
+  GROQ_WHISPER_MODEL: z.string().default('whisper-large-v3-turbo'),
 
   MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),
 
@@ -58,7 +85,7 @@ const envSchema = z.object({
   UV_BIN: z.string().default('uv'),
   ML_PYTHON_VERSION: z.string().default('3.12'),
 
-  TRANSCRIPTION_PROVIDER: z.enum(['faster-whisper', 'openai']).default('faster-whisper'),
+  TRANSCRIPTION_PROVIDER: z.enum(['faster-whisper', 'openai', 'groq']).default('faster-whisper'),
   /** faster-whisper model. large-v3-turbo: near large-v3 accuracy, 99 languages, ~2.5x realtime on 16 CPU cores. */
   WHISPER_MODEL: z.string().default('large-v3-turbo'),
   WHISPER_COMPUTE_TYPE: z.string().default('int8'),
@@ -87,6 +114,10 @@ export function loadEnv(): Env {
     const issues = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Invalid environment configuration:\n${issues}`);
   }
-  cachedEnv = parsed.data;
+  const env = parsed.data;
+  if (env.APP_MODE === 'saas' && env.SESSION_SECRET.length < 32) {
+    throw new Error('Invalid environment configuration:\n  - SESSION_SECRET: must be at least 32 characters when APP_MODE=saas');
+  }
+  cachedEnv = env;
   return cachedEnv;
 }

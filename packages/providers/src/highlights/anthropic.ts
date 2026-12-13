@@ -52,6 +52,11 @@ export class AnthropicHighlightProvider extends LlmHighlightProvider {
   };
   private client?: Anthropic;
 
+  /** @param model Claude model id; defaults to ANTHROPIC_MODEL. */
+  constructor(private readonly modelOverride?: string) {
+    super();
+  }
+
   protected chunkPlan(idx: SentenceIndex): ChunkPlan {
     const fits = estimateTokens(formatSentenceLines(idx.sentences)) < SINGLE_CALL_TOKEN_LIMIT;
     return {
@@ -77,7 +82,7 @@ export class AnthropicHighlightProvider extends LlmHighlightProvider {
   protected async complete(req: CompletionRequest): Promise<string> {
     const env = loadEnv();
     const client = this.getClient();
-    const model = env.ANTHROPIC_MODEL;
+    const model = this.modelOverride ?? env.ANTHROPIC_MODEL;
 
     // The transcript block is cached so the repair retry (same prefix) reads it from cache.
     const messages: Anthropic.MessageParam[] = [

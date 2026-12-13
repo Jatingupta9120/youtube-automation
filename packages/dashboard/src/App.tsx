@@ -1,4 +1,6 @@
-import { BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { AuthProvider, needsLogin, useAuth } from './auth/AuthContext';
+import { Login } from './pages/Login';
 import { JobList } from './pages/JobList';
 import { JobDetail } from './pages/JobDetail';
 import { ReelsHome } from './pages/ReelsHome';
@@ -7,17 +9,45 @@ import { ReelJobDetail } from './pages/ReelJobDetail';
 export function App() {
   return (
     <BrowserRouter>
+      <AuthProvider>
+        <Shell />
+      </AuthProvider>
+    </BrowserRouter>
+  );
+}
+
+function Shell() {
+  const auth = useAuth();
+  const { pathname } = useLocation();
+
+  if (auth.loading) return <div className="page muted">Loading…</div>;
+  if (auth.error) return <div className="page"><div className="alert alert-error">Can't reach the server: {auth.error}</div></div>;
+
+  if (needsLogin(auth)) {
+    return (
+      <>
+        <TopNav />
+        <main>{pathname === '/login' ? <Login /> : <Navigate to="/login" replace />}</main>
+      </>
+    );
+  }
+
+  const isAdminOrLocal = auth.config?.mode !== 'saas' || auth.session?.user?.role === 'admin';
+
+  return (
+    <>
       <TopNav />
       <main>
         <Routes>
+          <Route path="/login" element={<Navigate to="/" replace />} />
           <Route path="/" element={<ReelsHome />} />
           <Route path="/reels/:id" element={<ReelJobDetail />} />
-          <Route path="/topic" element={<LegacyPage><JobList /></LegacyPage>} />
-          <Route path="/jobs/:id" element={<LegacyPage><JobDetail /></LegacyPage>} />
+          {isAdminOrLocal && <Route path="/topic" element={<LegacyPage><JobList /></LegacyPage>} />}
+          {isAdminOrLocal && <Route path="/jobs/:id" element={<LegacyPage><JobDetail /></LegacyPage>} />}
           <Route path="*" element={<div className="page muted">Page not found.</div>} />
         </Routes>
       </main>
-    </BrowserRouter>
+    </>
   );
 }
 
@@ -26,7 +56,10 @@ function LegacyPage({ children }: { children: React.ReactNode }) {
 }
 
 function TopNav() {
+  const auth = useAuth();
   const { pathname } = useLocation();
+  const user = auth.session?.user;
+  const showTopic = auth.config?.mode !== 'saas' || user?.role === 'admin';
   const reelsActive = pathname === '/' || pathname.startsWith('/reels');
   const topicActive = pathname.startsWith('/topic') || pathname.startsWith('/jobs');
   return (
@@ -38,13 +71,43 @@ function TopNav() {
         <span className="brand-text">Shorts Studio</span>
       </div>
       <div className="nav">
-        <NavLink to="/" end className={reelsActive ? 'active' : ''} aria-current={reelsActive ? 'page' : undefined}>
+        {(auth.config?.mode !== 'saas' || user) && <NavLink to="/" end className={reelsActive ? 'active' : ''} aria-current={reelsActive ? 'page' : undefined}>
           Reels
-        </NavLink>
-        <NavLink to="/topic" className={topicActive ? 'active' : ''} aria-current={topicActive ? 'page' : undefined}>
-          Topic videos
-        </NavLink>
+        </NavLink>}
+        {showTopic && (
+          <NavLink to="/topic" className={topicActive ? 'active' : ''} aria-current={topicActive ? 'page' : undefined}>
+            Topic videos
+          </NavLink>
+        )}
       </div>
+      {user && <UserMenu />}
     </nav>
+  );
+}
+
+function UserMenu() {
+  const { session, logout } = useAuth();
+  const user = session?.user;
+  const usage = session?.usage;
+  if (!user) return null;
+  const pct = usage ? Math.min(100, (usage.minutesUsed / Math.max(1, usage.plan.monthlyMinutes)) * 100) : 0;
+  return (
+    <div className="user-menu">
+      {usage && (
+        <div className="usage" title={`${usage.minutesRemaining} min left this month`}>
+          <span className="plan-badge">{usage.plan.label}</span>
+          <span className="usage-text">
+            {usage.minutesUsed} / {usage.plan.monthlyMinutes} min
+          </span>
+          <span className="usage-bar" aria-hidden>
+            <span style={{ width: `${pct}%` }} />
+          </span>
+        </div>
+      )}
+      <span className="user-email">{user.email}</span>
+      <button className="btn btn-ghost" onClick={() => void logout()}>
+        Sign out
+      </button>
+    </div>
   );
 }

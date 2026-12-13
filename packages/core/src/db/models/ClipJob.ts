@@ -53,6 +53,15 @@ const clipJobSchema = new Schema(
   {
     status: { type: String, enum: CLIP_JOB_STATUSES, default: 'queued', index: true },
 
+    /** Owner (APP_MODE=saas). Absent for local single-user jobs. */
+    userId: { type: Schema.Types.ObjectId, ref: 'User', index: true },
+
+    /** Minutes charged to the owner's quota (set once, after ingest). */
+    billing: {
+      minutesCharged: Number,
+      chargedAt: Date,
+    },
+
     source: {
       kind: { type: String, enum: ['url', 'upload'], required: true },
       url: String,
@@ -116,6 +125,7 @@ const clipJobSchema = new Schema(
 );
 
 clipJobSchema.index({ createdAt: -1 });
+clipJobSchema.index({ userId: 1, createdAt: -1 });
 
 export type ClipJobDocument = InferSchemaType<typeof clipJobSchema>;
 

@@ -18,6 +18,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { unlink } from 'node:fs/promises';
 import { ClipsService } from './clips.service.js';
+import { CurrentUser, type AuthUser } from '../auth/auth.guard.js';
 import { ClipSettingsDto } from './dto/clip-settings.dto.js';
 import { ApproveClipDto, CreateClipJobDto, RejectClipDto, RerenderClipDto } from './dto/clip-job.dtos.js';
 
@@ -35,14 +36,14 @@ export class ClipsController {
   constructor(@Inject(ClipsService) private readonly clips: ClipsService) {}
 
   @Post()
-  create(@Body(body(CreateClipJobDto)) dto: CreateClipJobDto) {
-    return this.clips.createFromUrl(dto.url, dto.settings);
+  create(@CurrentUser() user: AuthUser | null, @Body(body(CreateClipJobDto)) dto: CreateClipJobDto) {
+    return this.clips.createFromUrl(user, dto.url, dto.settings);
   }
 
   /** multipart/form-data: `file` (video) + optional `settings` (JSON string). */
   @Post('upload')
   @UseInterceptors(FileInterceptor('file'))
-  async upload(@UploadedFile() file: Express.Multer.File | undefined, @Body('settings') settingsRaw?: string) {
+  async upload(@CurrentUser() user: AuthUser | null, @UploadedFile() file: Express.Multer.File | undefined, @Body('settings') settingsRaw?: string) {
     if (!file) throw new BadRequestException('Missing "file" field with a video');
     let settings: ClipSettingsDto | undefined;
     try {
@@ -51,46 +52,46 @@ export class ClipsController {
       await unlink(file.path).catch(() => undefined);
       throw err;
     }
-    return this.clips.createFromUpload(file, settings);
+    return this.clips.createFromUpload(user, file, settings);
   }
 
   @Get()
-  findAll() {
-    return this.clips.findAll();
+  findAll(@CurrentUser() user: AuthUser | null) {
+    return this.clips.findAll(user);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.clips.findOne(id);
+  findOne(@CurrentUser() user: AuthUser | null, @Param('id') id: string) {
+    return this.clips.findOne(user, id);
   }
 
   @Post(':id/retry')
   @HttpCode(200)
-  retry(@Param('id') id: string) {
-    return this.clips.retry(id);
+  retry(@CurrentUser() user: AuthUser | null, @Param('id') id: string) {
+    return this.clips.retry(user, id);
   }
 
   @Post(':id/clips/:index/approve')
   @HttpCode(200)
-  approve(@Param('id') id: string, @Param('index', ParseIntPipe) index: number, @Body(body(ApproveClipDto)) dto: ApproveClipDto) {
-    return this.clips.approveClip(id, index, dto);
+  approve(@CurrentUser() user: AuthUser | null, @Param('id') id: string, @Param('index', ParseIntPipe) index: number, @Body(body(ApproveClipDto)) dto: ApproveClipDto) {
+    return this.clips.approveClip(user, id, index, dto);
   }
 
   @Post(':id/clips/:index/reject')
   @HttpCode(200)
-  reject(@Param('id') id: string, @Param('index', ParseIntPipe) index: number, @Body(body(RejectClipDto)) dto: RejectClipDto) {
-    return this.clips.rejectClip(id, index, dto);
+  reject(@CurrentUser() user: AuthUser | null, @Param('id') id: string, @Param('index', ParseIntPipe) index: number, @Body(body(RejectClipDto)) dto: RejectClipDto) {
+    return this.clips.rejectClip(user, id, index, dto);
   }
 
   @Post(':id/clips/:index/rerender')
   @HttpCode(200)
-  rerender(@Param('id') id: string, @Param('index', ParseIntPipe) index: number, @Body(body(RerenderClipDto)) dto: RerenderClipDto) {
-    return this.clips.rerenderClip(id, index, dto);
+  rerender(@CurrentUser() user: AuthUser | null, @Param('id') id: string, @Param('index', ParseIntPipe) index: number, @Body(body(RerenderClipDto)) dto: RerenderClipDto) {
+    return this.clips.rerenderClip(user, id, index, dto);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.clips.remove(id);
+  remove(@CurrentUser() user: AuthUser | null, @Param('id') id: string) {
+    return this.clips.remove(user, id);
   }
 }
 

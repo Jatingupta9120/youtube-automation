@@ -11,7 +11,39 @@ import { loadEnv } from '@youtube-automation/core';
 import { runFfmpeg, runFfprobe } from '../util/exec.js';
 import { probeMedia } from '../ingest/probe.js';
 
-const API_URL = 'https://api.openai.com/v1/audio/transcriptions';
+export interface WhisperApiConfig {
+  /** Provider name reported on the transcript. */
+  name: string;
+  url: string;
+  model: string;
+  /** Returns the API key or throws a helpful error if it isn't configured. */
+  apiKey: () => string;
+}
+
+const OPENAI_CONFIG: WhisperApiConfig = {
+  name: 'openai',
+  url: 'https://api.openai.com/v1/audio/transcriptions',
+  model: 'whisper-1',
+  apiKey: () => {
+    const key = loadEnv().OPENAI_API_KEY;
+    if (!key) throw new Error('OPENAI_API_KEY is required for the openai transcription provider');
+    return key;
+  },
+};
+
+/** Groq hosts open-source Whisper (large-v3 / large-v3-turbo) behind an OpenAI-compatible API. */
+export const GROQ_CONFIG: WhisperApiConfig = {
+  name: 'groq',
+  url: 'https://api.groq.com/openai/v1/audio/transcriptions',
+  get model() {
+    return loadEnv().GROQ_WHISPER_MODEL;
+  },
+  apiKey: () => {
+    const key = loadEnv().GROQ_API_KEY;
+    if (!key) throw new Error('GROQ_API_KEY is required for the groq transcription provider');
+    return key;
+  },
+};
 /** OpenAI's upload limit is 25MB; leave headroom for multipart overhead. */
 const MAX_BYTES = 24 * 1024 * 1024;
 /** 20-minute chunks at 32kbps mono mp3 ≈ 4.8MB each — far under the limit. */
@@ -30,11 +62,14 @@ interface VerboseJson {
  * mono mp3 and split into 20-minute chunks so any length fits the 25MB cap.
  */
 export class OpenAiWhisperProvider implements TranscriptionProvider {
-  readonly name = 'openai';
+  readonly name: string;
+
+  constructor(private readonly config: WhisperApiConfig = OPENAI_CONFIG) {
+    this.name = config.name;
+  }
 
   async transcribe(input: TranscriptionInput): Promise<Transcript> {
-    const env = loadEnv();
-    if (!env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY is required when TRANSCRIPTION_PROVIDER=openai');
+    const apiKey = this.config.apiKey();
 
     input.onProgress?.(0, 'Preparing audio');
     const totalSec = await mediaDuration(input.mediaPath);
@@ -57,10 +92,10 @@ export class OpenAiWhisperProvider implements TranscriptionProvider {
         { timeoutMs: 10 * 60_000 },
       );
       const size = (await stat(chunkPath)).size;
-      if (size > MAX_BYTES) throw new Error(`Audio chunk ${i} is ${size} bytes, over the OpenAI 25MB limit`);
+      if (size > MAX_BYTES) throw new Error(`Audio chunk ${i} is ${size} bytes, over the 25MB API limit`);
       if (size < 1024) continue; // trailing sliver of silence/no audio
 
-      const data = await callApi(env.OPENAI_API_KEY, chunkPath, input.language);
+      const data = await callApi(this.config, apiKey, chunkPath, input.language);
       language ??= data.language;
       segments.push(...toSegments(data, offset));
       input.onProgress?.(((i + 1) / chunkCount) * 100, `Transcribed chunk ${i + 1}/${chunkCount}`);
@@ -82,10 +117,10 @@ async function mediaDuration(path: string): Promise<number> {
   }
 }
 
-async function callApi(apiKey: string, filePath: string, language?: string): Promise<VerboseJson> {
+async function callApi(config: WhisperApiConfig, apiKey: string, filePath: string, language?: string): Promise<VerboseJson> {
   const form = new FormData();
   form.append('file', new Blob([await readFile(filePath)], { type: 'audio/mpeg' }), 'audio.mp3');
-  form.append('model', 'whisper-1');
+  form.append('model', config.model);
   form.append('response_format', 'verbose_json');
   form.append('timestamp_granularities[]', 'word');
   form.append('timestamp_granularities[]', 'segment');
@@ -93,10 +128,10 @@ async function callApi(apiKey: string, filePath: string, language?: string): Pro
 
   let lastErr: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch(API_URL, { method: 'POST', headers: { Authorization: `Bearer ${apiKey}` }, body: form });
+    const res = await fetch(config.url, { method: 'POST', headers: { Authorization: `Bearer ${apiKey}` }, body: form });
     if (res.ok) return (await res.json()) as VerboseJson;
     const body = await res.text();
-    lastErr = new Error(`OpenAI transcription failed: ${res.status} ${body.slice(0, 500)}`);
+    lastErr = new Error(`${config.name} transcription failed: ${res.status} ${body.slice(0, 500)}`);
     if (res.status !== 429 && res.status < 500) break; // client errors won't fix themselves
     await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt));
   }

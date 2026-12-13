@@ -53,6 +53,19 @@ Stop the database with `npm run db:down`.
 
 ---
 
+## Hosted mode (run it as a website for other people)
+
+Everything above is **local mode** (`APP_MODE=local`, the default): one user, no login, no limits, free local models. Set `APP_MODE=saas` to run the same app as a public service:
+
+- **Google sign-in.** Every job, reel and media file belongs to the user who created it; nobody else can see it.
+- **Plans with monthly quotas.** Free: 60 min of video/month, videos up to 30 min, 5 reels, 1 job at a time. Pro: 600 min, 180 min, 20 reels, 3 at a time. Minutes are charged once the video is downloaded and its real length is known; a retried job is never charged twice.
+- **Cheap hosted AI per plan.** Transcription through Groq (open-source Whisper large-v3-turbo); moment picking with Claude Haiku 5.5 (Free) / Sonnet 5.5 (Pro). Point `PLAN_*_HIGHLIGHT` at `ollama` to stay fully open-source.
+- **Admins** (`ADMIN_EMAILS`) see every job and the topic → video pipeline, which is hidden from normal users.
+
+Required in `.env`: `APP_MODE=saas`, `APP_URL`, `SESSION_SECRET`, `GOOGLE_OAUTH_CLIENT_ID/SECRET` (OAuth client of type *Web application*, redirect URI `$APP_URL/api/auth/google/callback`), `GROQ_API_KEY`, `ANTHROPIC_API_KEY`.
+
+Not built yet: payments (Stripe), per-user "Connect YouTube" (users download reels for now; only admins can publish), 720p + watermark for Free, cloud storage with auto-delete, serverless GPU rendering, production Docker deploy.
+
 ## Design in one paragraph
 
 Every video is one `VideoJob` document in MongoDB that moves through a state machine (`queued` → `script_generating` → `script_done` → `tts_generating` → ... → `ready_for_review` → `approved` → `uploading` → `uploaded`, or `failed`/`rejected`). The Express-replacement **NestJS server** only ever creates jobs and handles the review-gate endpoints; a separate **NestJS worker** process consumes a single Redis list (`queue:pipeline`) and does all the actual generation work, pushing the next stage onto the queue itself when one finishes. The pipeline **stalls** after visuals are generated — nothing uploads to YouTube until a human calls the approve endpoint from the dashboard.
@@ -145,7 +158,8 @@ scripts/             one-time YouTube OAuth setup
 
 - Caption timing in `ffmpeg-kenburns.ts` splits the script evenly across the total duration rather than aligning to actual spoken word timing — fine for validation, will look slightly off.
 - `ai-video-gen.ts` is an unfilled stub — pick a vendor (Runway/Kling/Luma/Pika) once you're ready to spend trial credits.
-- No auth on the dashboard/API — fine for a single-user local trial, not for anything exposed beyond localhost.
+- Local mode has no auth — keep it on localhost. Use `APP_MODE=saas` for anything exposed to other people.
+- Hosted mode: the worker downloads user-supplied URLs with yt-dlp. The server blocks obvious private hosts, but run the worker on a network that can't reach internal services (DNS rebinding isn't covered).
 
 ## License
 

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -14,6 +15,8 @@ import {
   DEFAULT_CLIP_SETTINGS,
   enqueueClipStage,
   enqueueClipStages,
+  getPlan,
+  getUsage,
   loadEnv,
   mediaPaths,
   type ClipJobSettings,
@@ -22,6 +25,17 @@ import {
 } from '@youtube-automation/core';
 import type { ClipSettingsDto } from './dto/clip-settings.dto.js';
 import type { ApproveClipDto, RejectClipDto, RerenderClipDto } from './dto/clip-job.dtos.js';
+import type { AuthUser } from '../auth/auth.guard.js';
+
+/** Who is acting: a logged-in user (saas) or null (local single-user mode). */
+type Actor = AuthUser | null;
+
+const ACTIVE_STATUSES = ['queued', 'ingesting', 'transcribing', 'selecting', 'rendering'];
+
+/** Mongo filter limiting a query to jobs the actor may see. Admins and local mode see everything. */
+function ownerFilter(actor: Actor): Record<string, unknown> {
+  return actor && actor.role !== 'admin' ? { userId: actor.id } : {};
+}
 
 const OBJECT_ID_RE = /^[a-f0-9]{24}$/i;
 
@@ -62,24 +76,46 @@ export class ClipsService {
     return s;
   }
 
-  private providerConfig() {
+  /** Local mode: the .env providers. Saas: the user's plan decides the AI providers. */
+  private providerConfig(actor: Actor) {
     const env = loadEnv();
     return {
-      transcription: env.TRANSCRIPTION_PROVIDER,
-      highlight: env.HIGHLIGHT_PROVIDER,
+      transcription: actor ? env.SAAS_TRANSCRIPTION_PROVIDER : env.TRANSCRIPTION_PROVIDER,
+      highlight: actor ? getPlan(actor.plan).highlightProvider : env.HIGHLIGHT_PROVIDER,
       renderer: 'ffmpeg-reel',
       storage: env.STORAGE_DRIVER,
     };
   }
 
-  async createFromUrl(url: string, settingsDto?: ClipSettingsDto) {
+  /**
+   * Plan checks that can run before the video's length is known: minutes left,
+   * concurrent jobs, clip count. The exact minutes are charged by the worker after download.
+   */
+  private async checkPlan(actor: Actor, settings: ClipJobSettings): Promise<void> {
+    if (!actor) return;
+    const { plan, minutesRemaining } = await getUsage(actor.id);
+    if (minutesRemaining <= 0) {
+      throw new ForbiddenException(`You've used all ${plan.monthlyMinutes} minutes on the ${plan.label} plan this month.`);
+    }
+    const active = await ClipJob.countDocuments({ userId: actor.id, status: { $in: ACTIVE_STATUSES } }).exec();
+    if (active >= plan.maxActiveJobs) {
+      throw new ForbiddenException(
+        `The ${plan.label} plan allows ${plan.maxActiveJobs} video${plan.maxActiveJobs > 1 ? 's' : ''} in progress at a time. Wait for one to finish.`,
+      );
+    }
+    settings.clipCount = Math.min(settings.clipCount, plan.maxClips);
+  }
+
+  async createFromUrl(actor: Actor, url: string, settingsDto?: ClipSettingsDto) {
     assertPublicHost(url);
     const settings = this.resolveSettings(settingsDto);
+    await this.checkPlan(actor, settings);
     const job = await ClipJob.create({
       status: 'queued',
+      ...(actor ? { userId: actor.id } : {}),
       source: { kind: 'url', url },
       settings,
-      providerConfig: this.providerConfig(),
+      providerConfig: this.providerConfig(actor),
       progress: { stage: 'queued', percent: 0, message: 'Waiting for a worker', updatedAt: new Date() },
     });
     await enqueueClipStage({ jobId: job.id, stage: 'ingest', attempt: 1 });
@@ -87,13 +123,16 @@ export class ClipsService {
   }
 
   async createFromUpload(
+    actor: Actor,
     file: { path: string; originalname: string; size: number },
     settingsDto?: ClipSettingsDto,
   ) {
     try {
       const settings = this.resolveSettings(settingsDto);
+      await this.checkPlan(actor, settings);
       const job = await ClipJob.create({
         status: 'queued',
+        ...(actor ? { userId: actor.id } : {}),
         source: {
           kind: 'upload',
           originalFilename: file.originalname.slice(0, 255),
@@ -102,7 +141,7 @@ export class ClipsService {
           title: stripExtension(file.originalname).slice(0, 200),
         },
         settings,
-        providerConfig: this.providerConfig(),
+        providerConfig: this.providerConfig(actor),
         progress: { stage: 'queued', percent: 0, message: 'Waiting for a worker', updatedAt: new Date() },
       });
       await enqueueClipStage({ jobId: job.id, stage: 'ingest', attempt: 1 });
@@ -114,17 +153,17 @@ export class ClipsService {
     }
   }
 
-  async findAll() {
-    return ClipJob.find({ status: { $ne: 'cancelled' } }, LIST_PROJECTION)
+  async findAll(actor: Actor) {
+    return ClipJob.find({ ...ownerFilter(actor), status: { $ne: 'cancelled' } }, LIST_PROJECTION)
       .sort({ createdAt: -1 })
       .limit(100)
       .lean()
       .exec();
   }
 
-  async findOne(id: string) {
+  async findOne(actor: Actor, id: string) {
     assertObjectId(id);
-    const job = await ClipJob.findById(id).lean().exec();
+    const job = await ClipJob.findOne({ _id: id, ...ownerFilter(actor) }).lean().exec();
     if (!job) throw new NotFoundException(`Clip job ${id} not found`);
     return job;
   }
@@ -133,9 +172,9 @@ export class ClipsService {
    * Resume a failed job from the first stage whose output is missing, or
    * re-render just the clips that failed.
    */
-  async retry(id: string) {
+  async retry(actor: Actor, id: string) {
     assertObjectId(id);
-    const job = await ClipJob.findById(id).exec();
+    const job = await ClipJob.findOne({ _id: id, ...ownerFilter(actor) }).exec();
     if (!job) throw new NotFoundException(`Clip job ${id} not found`);
 
     const failedClips = job.clips.filter((c) => c.status === 'render_failed');
@@ -174,8 +213,12 @@ export class ClipsService {
     return job.toObject();
   }
 
-  async approveClip(id: string, index: number, dto: ApproveClipDto) {
+  async approveClip(actor: Actor, id: string, index: number, dto: ApproveClipDto) {
     assertObjectId(id);
+    if (actor && actor.role !== 'admin') {
+      // Uploads go to the server's YouTube channel until per-user "Connect YouTube" exists.
+      throw new ForbiddenException('Publishing to YouTube is not available yet — download the reel and post it yourself.');
+    }
     const review = {
       title: dto.title.trim(),
       description: dto.description,
@@ -184,7 +227,7 @@ export class ClipsService {
       reviewedBy: dto.reviewedBy,
       reviewedAt: new Date(),
     };
-    const updated = await this.transitionClip(id, index, ['rendered', 'upload_failed'], {
+    const updated = await this.transitionClip(actor, id, index, ['rendered', 'upload_failed'], {
       'clips.$.status': 'approved',
       'clips.$.review': review,
       'clips.$.attempts': 0, // fresh upload budget (also covers re-approve after upload_failed)
@@ -195,9 +238,9 @@ export class ClipsService {
     return updated;
   }
 
-  async rejectClip(id: string, index: number, dto: RejectClipDto) {
+  async rejectClip(actor: Actor, id: string, index: number, dto: RejectClipDto) {
     assertObjectId(id);
-    return this.transitionClip(id, index, ['rendered', 'upload_failed', 'render_failed'], {
+    return this.transitionClip(actor, id, index, ['rendered', 'upload_failed', 'render_failed'], {
       'clips.$.status': 'rejected',
       'clips.$.review.reviewedBy': dto.reviewedBy,
       'clips.$.review.reviewedAt': new Date(),
@@ -205,9 +248,9 @@ export class ClipsService {
     });
   }
 
-  async rerenderClip(id: string, index: number, dto: RerenderClipDto) {
+  async rerenderClip(actor: Actor, id: string, index: number, dto: RerenderClipDto) {
     assertObjectId(id);
-    const job = await ClipJob.findById(id, { source: 1, clips: 1, status: 1 }).lean().exec();
+    const job = await ClipJob.findOne({ _id: id, ...ownerFilter(actor) }, { source: 1, clips: 1, status: 1 }).lean().exec();
     if (!job) throw new NotFoundException(`Clip job ${id} not found`);
     const clip = job.clips.find((c) => c.index === index);
     if (!clip) throw new NotFoundException(`Clip ${index} not found on job ${id}`);
@@ -237,15 +280,15 @@ export class ClipsService {
     }
     if (dto.hook !== undefined) set['clips.$.hook'] = dto.hook.trim();
 
-    const updated = await this.transitionClip(id, index, ['rendered', 'render_failed', 'rejected'], set);
+    const updated = await this.transitionClip(actor, id, index, ['rendered', 'render_failed', 'rejected'], set);
     await enqueueClipStage({ jobId: id, stage: 'render', clipIndex: index, attempt: 1 });
     return updated;
   }
 
-  async remove(id: string) {
+  async remove(actor: Actor, id: string) {
     assertObjectId(id);
-    const job = await ClipJob.findByIdAndUpdate(
-      id,
+    const job = await ClipJob.findOneAndUpdate(
+      { _id: id, ...ownerFilter(actor) },
       { $set: { status: 'cancelled', progress: { stage: 'cancelled', message: 'Deleted', updatedAt: new Date() } } },
       { new: true },
     ).exec();
@@ -269,9 +312,15 @@ export class ClipsService {
    * currently in one of `from`. Distinguishes 404 (job/clip missing) from
    * 409 (wrong state) when it doesn't match.
    */
-  private async transitionClip(id: string, index: number, from: ClipStatus[], set: Record<string, unknown>) {
+  private async transitionClip(
+    actor: Actor,
+    id: string,
+    index: number,
+    from: ClipStatus[],
+    set: Record<string, unknown>,
+  ) {
     const updated = await ClipJob.findOneAndUpdate(
-      { _id: id, status: { $ne: 'cancelled' }, clips: { $elemMatch: { index, status: { $in: from } } } },
+      { _id: id, ...ownerFilter(actor), status: { $ne: 'cancelled' }, clips: { $elemMatch: { index, status: { $in: from } } } },
       { $set: set },
       { new: true },
     )
@@ -279,7 +328,7 @@ export class ClipsService {
       .exec();
     if (updated) return updated;
 
-    const job = await ClipJob.findById(id, { status: 1, clips: 1 }).lean().exec();
+    const job = await ClipJob.findOne({ _id: id, ...ownerFilter(actor) }, { status: 1, clips: 1 }).lean().exec();
     if (!job) throw new NotFoundException(`Clip job ${id} not found`);
     const clip = job.clips.find((c) => c.index === index);
     if (!clip) throw new NotFoundException(`Clip ${index} not found on job ${id}`);
