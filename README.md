@@ -64,7 +64,10 @@ Everything above is **local mode** (`APP_MODE=local`, the default): one user, no
 
 Required in `.env`: `APP_MODE=saas`, `APP_URL`, `SESSION_SECRET`, `GOOGLE_OAUTH_CLIENT_ID/SECRET` (OAuth client of type *Web application*, redirect URI `$APP_URL/api/auth/google/callback`), `GROQ_API_KEY`, `ANTHROPIC_API_KEY`.
 
-Not built yet: payments (Stripe), per-user "Connect YouTube" (users download reels for now; only admins can publish), 720p + watermark for Free, cloud storage with auto-delete, serverless GPU rendering, production Docker deploy.
+- **Stripe subscriptions** for Pro: Checkout, self-service portal, and a signed, idempotent webhook that mirrors the subscription onto the user's plan.
+- **Production deploy**: `Dockerfile`, `docker-compose.prod.yml` and Caddy for automatic HTTPS. Step-by-step guide in [deploy/README.md](deploy/README.md).
+
+Not built yet: per-user "Connect YouTube" (users download reels for now; only admins can publish), 720p + watermark for Free, cloud storage with auto-delete, serverless GPU rendering.
 
 ## Design in one paragraph
 

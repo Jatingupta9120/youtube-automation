@@ -75,7 +75,10 @@ export function Login() {
           <div className="plan-grid">
             {config.plans.map((p) => (
               <div key={p.id} className="plan-card">
-                <h3>{p.label}</h3>
+                <h3>
+                  {p.label}
+                  {p.id === 'pro' && config.proPriceLabel ? ` · ${config.proPriceLabel}` : p.id === 'free' ? ' · free' : ''}
+                </h3>
                 <ul>
                   <li>{p.monthlyMinutes} min of video / month</li>
                   <li>Videos up to {p.maxSourceMinutes} min</li>

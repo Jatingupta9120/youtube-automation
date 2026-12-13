@@ -19,6 +19,15 @@ export const CLIP_JOB_STATUSES = [
 ] as const;
 export type ClipJobStatus = (typeof CLIP_JOB_STATUSES)[number];
 
+/** Jobs a worker is (or will be) working on — counts toward concurrency limits and stale-job sweeps. */
+export const ACTIVE_CLIP_JOB_STATUSES: readonly ClipJobStatus[] = [
+  'queued',
+  'ingesting',
+  'transcribing',
+  'selecting',
+  'rendering',
+];
+
 export const CLIP_STATUSES = [
   'pending', // selected, waiting for a render slot
   'rendering',

@@ -10,6 +10,7 @@ import { rm, unlink } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { relative, resolve, isAbsolute } from 'node:path';
 import {
+  ACTIVE_CLIP_JOB_STATUSES,
   CLIP_LIMITS,
   ClipJob,
   DEFAULT_CLIP_SETTINGS,
@@ -17,11 +18,13 @@ import {
   enqueueClipStages,
   getPlan,
   getUsage,
+  isObjectId,
   loadEnv,
   mediaPaths,
   type ClipJobSettings,
   type ClipQueuePayload,
   type ClipStatus,
+  type SourceInfo,
 } from '@youtube-automation/core';
 import type { ClipSettingsDto } from './dto/clip-settings.dto.js';
 import type { ApproveClipDto, RejectClipDto, RerenderClipDto } from './dto/clip-job.dtos.js';
@@ -30,14 +33,12 @@ import type { AuthUser } from '../auth/auth.guard.js';
 /** Who is acting: a logged-in user (saas) or null (local single-user mode). */
 type Actor = AuthUser | null;
 
-const ACTIVE_STATUSES = ['queued', 'ingesting', 'transcribing', 'selecting', 'rendering'];
 
 /** Mongo filter limiting a query to jobs the actor may see. Admins and local mode see everything. */
 function ownerFilter(actor: Actor): Record<string, unknown> {
   return actor && actor.role !== 'admin' ? { userId: actor.id } : {};
 }
 
-const OBJECT_ID_RE = /^[a-f0-9]{24}$/i;
 
 /** Fields the list view needs — keeps the payload small even with 20 clips per job. */
 const LIST_PROJECTION = {
@@ -97,7 +98,7 @@ export class ClipsService {
     if (minutesRemaining <= 0) {
       throw new ForbiddenException(`You've used all ${plan.monthlyMinutes} minutes on the ${plan.label} plan this month.`);
     }
-    const active = await ClipJob.countDocuments({ userId: actor.id, status: { $in: ACTIVE_STATUSES } }).exec();
+    const active = await ClipJob.countDocuments({ userId: actor.id, status: { $in: ACTIVE_CLIP_JOB_STATUSES } }).exec();
     if (active >= plan.maxActiveJobs) {
       throw new ForbiddenException(
         `The ${plan.label} plan allows ${plan.maxActiveJobs} video${plan.maxActiveJobs > 1 ? 's' : ''} in progress at a time. Wait for one to finish.`,
@@ -106,51 +107,82 @@ export class ClipsService {
     settings.clipCount = Math.min(settings.clipCount, plan.maxClips);
   }
 
-  async createFromUrl(actor: Actor, url: string, settingsDto?: ClipSettingsDto) {
+  async createFromUrl(actor: Actor, url: string, settingsDto?: ClipSettingsDto, idempotencyKey?: string) {
     assertPublicHost(url);
-    const settings = this.resolveSettings(settingsDto);
-    await this.checkPlan(actor, settings);
-    const job = await ClipJob.create({
-      status: 'queued',
-      ...(actor ? { userId: actor.id } : {}),
-      source: { kind: 'url', url },
-      settings,
-      providerConfig: this.providerConfig(actor),
-      progress: { stage: 'queued', percent: 0, message: 'Waiting for a worker', updatedAt: new Date() },
-    });
-    await enqueueClipStage({ jobId: job.id, stage: 'ingest', attempt: 1 });
-    return job;
+    return this.createJob(actor, { kind: 'url', url }, settingsDto, idempotencyKey);
   }
 
   async createFromUpload(
     actor: Actor,
     file: { path: string; originalname: string; size: number },
     settingsDto?: ClipSettingsDto,
+    idempotencyKey?: string,
   ) {
+    const source: SourceInfo = {
+      kind: 'upload',
+      originalFilename: file.originalname.slice(0, 255),
+      localPath: file.path,
+      sizeBytes: file.size,
+      title: stripExtension(file.originalname).slice(0, 200),
+    };
     try {
-      const settings = this.resolveSettings(settingsDto);
-      await this.checkPlan(actor, settings);
-      const job = await ClipJob.create({
-        status: 'queued',
-        ...(actor ? { userId: actor.id } : {}),
-        source: {
-          kind: 'upload',
-          originalFilename: file.originalname.slice(0, 255),
-          localPath: file.path,
-          sizeBytes: file.size,
-          title: stripExtension(file.originalname).slice(0, 200),
-        },
-        settings,
-        providerConfig: this.providerConfig(actor),
-        progress: { stage: 'queued', percent: 0, message: 'Waiting for a worker', updatedAt: new Date() },
-      });
-      await enqueueClipStage({ jobId: job.id, stage: 'ingest', attempt: 1 });
+      const { job, created } = await this.createJobOnce(actor, source, settingsDto, idempotencyKey);
+      // A repeated request returns the original job; its duplicate upload isn't needed.
+      if (!created) await unlink(file.path).catch(() => undefined);
       return job;
     } catch (err) {
       // Don't leave an orphaned multi-GB upload behind if the job couldn't be created.
       await unlink(file.path).catch(() => undefined);
       throw err;
     }
+  }
+
+  private async createJob(actor: Actor, source: SourceInfo, settingsDto?: ClipSettingsDto, idempotencyKey?: string) {
+    return (await this.createJobOnce(actor, source, settingsDto, idempotencyKey)).job;
+  }
+
+  /**
+   * Single creation path for every source kind. With an Idempotency-Key, a
+   * repeated request (retry, double-click) returns the job the first one created.
+   */
+  private async createJobOnce(
+    actor: Actor,
+    source: SourceInfo,
+    settingsDto: ClipSettingsDto | undefined,
+    idempotencyKey: string | undefined,
+  ) {
+    const findByKey = async () =>
+      idempotencyKey
+        ? ClipJob.findOne({ userId: actor?.id ?? { $exists: false }, idempotencyKey }).lean().exec()
+        : null;
+
+    const existing = await findByKey();
+    if (existing) return { job: existing, created: false };
+
+    let job;
+    try {
+      const settings = this.resolveSettings(settingsDto);
+      await this.checkPlan(actor, settings);
+      job = await ClipJob.create({
+        status: 'queued',
+        ...(actor ? { userId: actor.id } : {}),
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+        source,
+        settings,
+        providerConfig: this.providerConfig(actor),
+        progress: { stage: 'queued', percent: 0, message: 'Waiting for a worker', updatedAt: new Date() },
+      });
+    } catch (err) {
+      // A concurrent identical request may have created the job meanwhile (unique-index
+      // conflict, or its job now counts against the plan): return that job instead of failing.
+      const winner = await findByKey();
+      if (winner) return { job: winner, created: false };
+      throw err;
+    }
+    // Outside the try: an enqueue failure must surface (the stale-job sweep re-queues it), not be
+    // mistaken for a duplicate request.
+    await enqueueClipStage({ jobId: job.id, stage: 'ingest', attempt: 1 });
+    return { job: job.toObject(), created: true };
   }
 
   async findAll(actor: Actor) {
@@ -339,7 +371,7 @@ export class ClipsService {
 }
 
 function assertObjectId(id: string): void {
-  if (!OBJECT_ID_RE.test(id)) throw new NotFoundException(`Clip job ${id} not found`);
+  if (!isObjectId(id)) throw new NotFoundException(`Clip job ${id} not found`);
 }
 
 function isInside(root: string, target: string): boolean {

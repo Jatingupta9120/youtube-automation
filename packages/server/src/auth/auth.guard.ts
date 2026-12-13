@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
-import { User, isSaas } from '@youtube-automation/core';
+import { User, isObjectId, isSaas } from '@youtube-automation/core';
 import { SESSION_COOKIE, readCookie, verifySessionToken } from './session.js';
 
 export interface AuthUser {
@@ -35,7 +35,7 @@ type AuthedRequest = Request & { user?: AuthUser | null };
 /** Load the logged-in user from the session cookie, or null. */
 export async function resolveRequestUser(req: Request): Promise<AuthUser | null> {
   const uid = verifySessionToken(readCookie(req, SESSION_COOKIE));
-  if (!uid || !/^[a-f0-9]{24}$/i.test(uid)) return null;
+  if (!isObjectId(uid)) return null;
   const user = await User.findById(uid, { email: 1, name: 1, avatarUrl: 1, role: 1, plan: 1 }).lean().exec();
   if (!user) return null;
   return {

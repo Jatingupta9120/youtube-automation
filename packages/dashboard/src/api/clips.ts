@@ -130,8 +130,8 @@ export interface ApproveClipBody {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
-    headers: { 'Content-Type': 'application/json' },
     ...init,
+    headers: { 'Content-Type': 'application/json', ...init?.headers },
   });
   if (!res.ok) throw new Error(await errorMessage(res));
   return res.json() as Promise<T>;
@@ -162,11 +162,13 @@ export function uploadClipSource(
   file: File,
   settings: Partial<ClipJobSettings>,
   onProgress: (fraction: number) => void,
+  idempotencyKey?: string,
 ): UploadHandle {
   const xhr = new XMLHttpRequest();
   const promise = new Promise<ClipJob>((resolve, reject) => {
     xhr.open('POST', '/api/clip-jobs/upload');
     xhr.responseType = 'json';
+    if (idempotencyKey) xhr.setRequestHeader('Idempotency-Key', idempotencyKey);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress(e.loaded / e.total);
     };
@@ -187,8 +189,12 @@ export function uploadClipSource(
 export const clipsApi = {
   list: () => request<ClipJobSummary[]>('/clip-jobs'),
   get: (id: string) => request<ClipJob>(`/clip-jobs/${id}`),
-  createFromUrl: (url: string, settings: Partial<ClipJobSettings>) =>
-    request<ClipJob>('/clip-jobs', { method: 'POST', body: JSON.stringify({ url, settings }) }),
+  createFromUrl: (url: string, settings: Partial<ClipJobSettings>, idempotencyKey?: string) =>
+    request<ClipJob>('/clip-jobs', {
+      method: 'POST',
+      body: JSON.stringify({ url, settings }),
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+    }),
   retry: (id: string) => request<ClipJob>(`/clip-jobs/${id}/retry`, { method: 'POST' }),
   remove: (id: string) => request<{ id: string }>(`/clip-jobs/${id}`, { method: 'DELETE' }),
   approve: (id: string, index: number, body: ApproveClipBody) =>

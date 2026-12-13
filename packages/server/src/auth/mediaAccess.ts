@@ -1,5 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
-import { ClipJob, isSaas } from '@youtube-automation/core';
+import { ClipJob, OBJECT_ID_PATTERN, isSaas } from '@youtube-automation/core';
+
+const JOB_MEDIA_PATH = new RegExp(`^/jobs/(${OBJECT_ID_PATTERN})/`, 'i');
 import { resolveRequestUser } from './auth.guard.js';
 
 /**
@@ -10,7 +12,7 @@ import { resolveRequestUser } from './auth.guard.js';
 export async function mediaAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
   if (!isSaas()) return next();
   try {
-    const match = /^\/jobs\/([a-f0-9]{24})\//i.exec(req.path);
+    const match = JOB_MEDIA_PATH.exec(req.path);
     if (!match) {
       res.status(404).end();
       return;

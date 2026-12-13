@@ -56,6 +56,9 @@ const clipJobSchema = new Schema(
     /** Owner (APP_MODE=saas). Absent for local single-user jobs. */
     userId: { type: Schema.Types.ObjectId, ref: 'User', index: true },
 
+    /** Client-supplied Idempotency-Key from the create request (unique per owner). */
+    idempotencyKey: String,
+
     /** Minutes charged to the owner's quota (set once, after ingest). */
     billing: {
       minutesCharged: Number,
@@ -126,6 +129,10 @@ const clipJobSchema = new Schema(
 
 clipJobSchema.index({ createdAt: -1 });
 clipJobSchema.index({ userId: 1, createdAt: -1 });
+clipJobSchema.index(
+  { userId: 1, idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
+);
 
 export type ClipJobDocument = InferSchemaType<typeof clipJobSchema>;
 

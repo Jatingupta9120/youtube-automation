@@ -1,0 +1,26 @@
+# Automatic HTTPS (Let's Encrypt) for $DOMAIN. Needs ports 80 + 443 open
+# and the domain's A record pointing at this server.
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Video uploads can be several GB; the API enforces MAX_UPLOAD_MB.
+	request_body {
+		max_size 5GB
+	}
+
+	reverse_proxy server:4000 {
+		flush_interval -1
+		transport http {
+			read_timeout 30m
+			write_timeout 30m
+		}
+	}
+}

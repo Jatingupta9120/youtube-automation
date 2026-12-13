@@ -25,6 +25,8 @@ const userSchema = new Schema(
   { timestamps: true },
 );
 
+userSchema.index({ 'billing.stripeCustomerId': 1 }, { sparse: true });
+
 export function startOfMonth(d: Date): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
 }

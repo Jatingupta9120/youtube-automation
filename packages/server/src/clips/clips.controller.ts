@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   HttpCode,
   Inject,
   Param,
@@ -36,23 +37,34 @@ export class ClipsController {
   constructor(@Inject(ClipsService) private readonly clips: ClipsService) {}
 
   @Post()
-  create(@CurrentUser() user: AuthUser | null, @Body(body(CreateClipJobDto)) dto: CreateClipJobDto) {
-    return this.clips.createFromUrl(user, dto.url, dto.settings);
+  create(
+    @CurrentUser() user: AuthUser | null,
+    @Body(body(CreateClipJobDto)) dto: CreateClipJobDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
+    return this.clips.createFromUrl(user, dto.url, dto.settings, parseIdempotencyKey(idempotencyKey));
   }
 
   /** multipart/form-data: `file` (video) + optional `settings` (JSON string). */
   @Post('upload')
   @UseInterceptors(FileInterceptor('file'))
-  async upload(@CurrentUser() user: AuthUser | null, @UploadedFile() file: Express.Multer.File | undefined, @Body('settings') settingsRaw?: string) {
+  async upload(
+    @CurrentUser() user: AuthUser | null,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body('settings') settingsRaw?: string,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
     if (!file) throw new BadRequestException('Missing "file" field with a video');
     let settings: ClipSettingsDto | undefined;
+    let key: string | undefined;
     try {
       settings = await parseSettings(settingsRaw);
+      key = parseIdempotencyKey(idempotencyKey);
     } catch (err) {
       await unlink(file.path).catch(() => undefined);
       throw err;
     }
-    return this.clips.createFromUpload(user, file, settings);
+    return this.clips.createFromUpload(user, file, settings, key);
   }
 
   @Get()
@@ -113,4 +125,13 @@ async function parseSettings(raw?: string): Promise<ClipSettingsDto | undefined>
     throw new BadRequestException(messages);
   }
   return dto;
+}
+
+/** Optional Idempotency-Key header: 8–128 URL-safe chars (a UUID is ideal). */
+function parseIdempotencyKey(raw?: string): string | undefined {
+  if (raw === undefined || raw === '') return undefined;
+  if (!/^[A-Za-z0-9_-]{8,128}$/.test(raw)) {
+    throw new BadRequestException('Idempotency-Key must be 8–128 characters of A–Z, a–z, 0–9, "-" or "_"');
+  }
+  return raw;
 }

@@ -14,6 +14,8 @@ import {
 import type { Request, Response } from 'express';
 import { User, getPlan, getUsage, isSaas, loadEnv } from '@youtube-automation/core';
 import { CurrentUser, Public, type AuthUser } from './auth.guard.js';
+import { isBillingConfigured } from '../billing/billing.config.js';
+import { appUrl } from '../common/appUrl.js';
 import { OAUTH_STATE_COOKIE, clearSessionCookie, newOAuthState, readCookie, setSessionCookie } from './session.js';
 
 const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -41,6 +43,8 @@ export class AuthController {
       mode: env.APP_MODE,
       googleLogin: Boolean(env.GOOGLE_OAUTH_CLIENT_ID && env.GOOGLE_OAUTH_CLIENT_SECRET),
       devLogin: env.APP_MODE === 'saas' && env.AUTH_DEV_LOGIN,
+      billing: env.APP_MODE === 'saas' && isBillingConfigured(),
+      proPriceLabel: env.PRO_PRICE_LABEL,
       plans: isSaas() ? [getPlan('free'), getPlan('pro')].map(publicPlan) : [],
     };
   }
@@ -51,9 +55,13 @@ export class AuthController {
     if (!isSaas()) return { mode: 'local', user: null };
     if (!user) return { mode: 'saas', user: null };
     const usage = await getUsage(user.id);
+    const billing = await User.findById(user.id, { billing: 1 }).lean().exec();
     return {
       mode: 'saas',
       user,
+      subscription: billing?.billing?.stripeSubscriptionId
+        ? { status: billing.billing.status, currentPeriodEnd: billing.billing.currentPeriodEnd }
+        : null,
       usage: { plan: publicPlan(usage.plan), minutesUsed: usage.minutesUsed, minutesRemaining: usage.minutesRemaining },
     };
   }
@@ -87,12 +95,12 @@ export class AuthController {
     const expectedState = readCookie(req, OAUTH_STATE_COOKIE);
     res.clearCookie(OAUTH_STATE_COOKIE, { path: '/' });
     if (error || !code || !state || !expectedState || state !== expectedState) {
-      return res.redirect(`${env.APP_URL}/login?error=google`);
+      return res.redirect(appUrl('/login?error=google'));
     }
     try {
       const profile = await exchangeGoogleCode(code);
       if (!profile.email || profile.email_verified === false) {
-        return res.redirect(`${env.APP_URL}/login?error=email`);
+        return res.redirect(appUrl('/login?error=email'));
       }
       const userId = await upsertUser(profile.email, {
         googleId: profile.sub,
@@ -100,10 +108,10 @@ export class AuthController {
         avatarUrl: profile.picture,
       });
       setSessionCookie(res, userId);
-      return res.redirect(`${env.APP_URL}/`);
+      return res.redirect(appUrl('/'));
     } catch (err) {
       this.logger.error(`Google login failed: ${(err as Error).message}`);
-      return res.redirect(`${env.APP_URL}/login?error=google`);
+      return res.redirect(appUrl('/login?error=google'));
     }
   }
 
@@ -142,7 +150,7 @@ function publicPlan(p: ReturnType<typeof getPlan>) {
 }
 
 function googleRedirectUri(): string {
-  return `${loadEnv().APP_URL}/api/auth/google/callback`;
+  return appUrl('/api/auth/google/callback');
 }
 
 async function exchangeGoogleCode(code: string): Promise<GoogleProfile> {

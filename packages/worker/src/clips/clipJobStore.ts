@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  ACTIVE_CLIP_JOB_STATUSES,
   ClipJob,
   type ClipJobProgress,
   type ClipJobSettings,
@@ -436,7 +437,7 @@ export class ClipJobStore {
         },
         {
           $or: [
-            { status: { $in: ['queued', 'ingesting', 'transcribing', 'selecting', 'rendering'] } },
+            { status: { $in: ACTIVE_CLIP_JOB_STATUSES } },
             { status: 'ready_for_review', 'clips.status': { $in: ['pending', 'rendering', 'approved', 'uploading'] } },
           ],
         },

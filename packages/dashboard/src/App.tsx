@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, needsLogin, useAuth } from './auth/AuthContext';
 import { Login } from './pages/Login';
+import { Billing } from './pages/Billing';
 import { JobList } from './pages/JobList';
 import { JobDetail } from './pages/JobDetail';
 import { ReelsHome } from './pages/ReelsHome';
@@ -41,6 +42,7 @@ function Shell() {
         <Routes>
           <Route path="/login" element={<Navigate to="/" replace />} />
           <Route path="/" element={<ReelsHome />} />
+          {auth.session?.user && <Route path="/billing" element={<Billing />} />}
           <Route path="/reels/:id" element={<ReelJobDetail />} />
           {isAdminOrLocal && <Route path="/topic" element={<LegacyPage><JobList /></LegacyPage>} />}
           {isAdminOrLocal && <Route path="/jobs/:id" element={<LegacyPage><JobDetail /></LegacyPage>} />}
@@ -94,7 +96,7 @@ function UserMenu() {
   return (
     <div className="user-menu">
       {usage && (
-        <div className="usage" title={`${usage.minutesRemaining} min left this month`}>
+        <NavLink to="/billing" className="usage" title={`${usage.minutesRemaining} min left this month — plan & billing`}>
           <span className="plan-badge">{usage.plan.label}</span>
           <span className="usage-text">
             {usage.minutesUsed} / {usage.plan.monthlyMinutes} min
@@ -102,7 +104,7 @@ function UserMenu() {
           <span className="usage-bar" aria-hidden>
             <span style={{ width: `${pct}%` }} />
           </span>
-        </div>
+        </NavLink>
       )}
       <span className="user-email">{user.email}</span>
       <button className="btn btn-ghost" onClick={() => void logout()}>

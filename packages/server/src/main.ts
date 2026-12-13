@@ -6,12 +6,13 @@ import { connectMongo, ensureDir, loadEnv, mediaPaths } from '@youtube-automatio
 import { AppModule } from './app.module.js';
 import { AllExceptionsFilter } from './middleware/errorHandler.js';
 import { mediaAccess } from './auth/mediaAccess.js';
+import { serveDashboard } from './common/dashboard.js';
 
 async function bootstrap() {
   const env = loadEnv();
   await connectMongo();
 
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true }); // rawBody: Stripe webhook signatures
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   app.useGlobalFilters(new AllExceptionsFilter());
 
@@ -27,6 +28,8 @@ async function bootstrap() {
     redirect: false,
     maxAge: '1h',
   });
+
+  if (env.DASHBOARD_DIR) serveDashboard(app, env.DASHBOARD_DIR);
 
   if (env.APP_MODE === 'saas') app.set('trust proxy', 1); // behind a TLS-terminating reverse proxy
   await app.listen(env.PORT);

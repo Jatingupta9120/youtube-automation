@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CLIP_LIMITS,
   DEFAULT_CLIP_SETTINGS,
@@ -77,6 +77,8 @@ export function CreateReelPanel({ onCreated }: { onCreated: (job: ClipJob) => vo
   const [uploadFraction, setUploadFraction] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const uploadRef = useRef<UploadHandle | null>(null);
+  // One Idempotency-Key per submission: a retried or double-submitted request returns the same job.
+  const submissionKey = useRef(crypto.randomUUID());
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const set = <K extends keyof ClipJobSettings>(key: K, value: ClipJobSettings[K]) =>
@@ -100,6 +102,11 @@ export function CreateReelPanel({ onCreated }: { onCreated: (job: ClipJob) => vo
     setFile(f);
   }
 
+  // New source or settings → a new submission.
+  useEffect(() => {
+    submissionKey.current = crypto.randomUUID();
+  }, [mode, url, file, settings]);
+
   function payloadSettings(): Partial<ClipJobSettings> {
     const { language, ...rest } = settings;
     return language ? { ...rest, language } : rest;
@@ -113,12 +120,12 @@ export function CreateReelPanel({ onCreated }: { onCreated: (job: ClipJob) => vo
     try {
       let job: ClipJob;
       if (mode === 'url') {
-        job = await clipsApi.createFromUrl(url.trim(), payloadSettings());
+        job = await clipsApi.createFromUrl(url.trim(), payloadSettings(), submissionKey.current);
         setUrl('');
       } else {
         if (!file) throw new Error('Choose a video file first.');
         setUploadFraction(0);
-        const handle = uploadClipSource(file, payloadSettings(), setUploadFraction);
+        const handle = uploadClipSource(file, payloadSettings(), setUploadFraction, submissionKey.current);
         uploadRef.current = handle;
         job = await handle.promise;
         setFile(null);

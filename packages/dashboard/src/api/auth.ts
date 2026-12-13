@@ -11,6 +11,8 @@ export interface AppConfig {
   mode: 'local' | 'saas';
   googleLogin: boolean;
   devLogin: boolean;
+  billing: boolean;
+  proPriceLabel: string;
   plans: PlanInfo[];
 }
 
@@ -27,6 +29,7 @@ export interface Session {
   mode: 'local' | 'saas';
   user: SessionUser | null;
   usage?: { plan: PlanInfo; minutesUsed: number; minutesRemaining: number };
+  subscription?: { status?: string; currentPeriodEnd?: string } | null;
 }
 
 async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
@@ -40,6 +43,8 @@ export const authApi = {
   config: () => getJson<AppConfig>('/api/config'),
   me: () => getJson<Session>('/api/auth/me'),
   logout: () => getJson<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
+  checkout: () => getJson<{ url: string }>('/api/billing/checkout', { method: 'POST' }),
+  portal: () => getJson<{ url: string }>('/api/billing/portal', { method: 'POST' }),
   devLogin: (email: string) =>
     getJson<{ ok: true }>('/api/auth/dev-login', {
       method: 'POST',

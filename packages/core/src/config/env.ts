@@ -19,6 +19,8 @@ const bool = (dflt: 'true' | 'false') =>
 
 const envSchema = z.object({
   PORT: z.coerce.number().default(4000),
+  /** Production: serve the built dashboard (packages/dashboard/dist) from the API server. Empty = don't (dev uses Vite). */
+  DASHBOARD_DIR: z.string().default(''),
 
   // --- Hosted (SaaS) mode ------------------------------------------------------
   /** local = single-user open-source tool (no login, no limits). saas = multi-user hosted service. */
@@ -39,6 +41,13 @@ const envSchema = z.object({
   PLAN_FREE_HIGHLIGHT: z.string().default('anthropic:claude-haiku-5-5'),
   PLAN_PRO_HIGHLIGHT: z.string().default('anthropic:claude-sonnet-5-5'),
   GROQ_API_KEY: z.string().default(''),
+  /** Stripe (saas billing). Leave empty to run without payments (everyone stays on Free). */
+  STRIPE_SECRET_KEY: z.string().default(''),
+  STRIPE_WEBHOOK_SECRET: z.string().default(''),
+  /** Price id (price_...) of the recurring Pro subscription. */
+  STRIPE_PRO_PRICE_ID: z.string().default(''),
+  /** Shown on the pricing cards, e.g. "$12 / month". */
+  PRO_PRICE_LABEL: z.string().default(''),
   GROQ_WHISPER_MODEL: z.string().default('whisper-large-v3-turbo'),
 
   MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),

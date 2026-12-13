@@ -1,0 +1,76 @@
+# Production stack: Caddy (HTTPS) → server, worker, MongoDB, Redis.
+#   docker compose -f docker-compose.prod.yml up -d --build
+# Configuration comes from .env (copy .env.production.example).
+name: shorts
+
+x-app: &app
+  build: .
+  image: shorts-app:latest
+  env_file: .env
+  environment:
+    MONGODB_URI: mongodb://mongo:27017/youtube_automation
+    REDIS_URL: redis://redis:6379
+    MEDIA_DIR: /data/media
+  volumes:
+    - media:/data/media
+  depends_on:
+    mongo: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  restart: unless-stopped
+  logging: &logging
+    driver: json-file
+    options: { max-size: 20m, max-file: "5" }
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [server]
+    logging: *logging
+
+  server:
+    <<: *app
+    command: ["node", "packages/server/dist/main.js"]
+
+  worker:
+    <<: *app
+    command: ["node", "packages/worker/dist/main.js"]
+    healthcheck: { disable: true }
+    stop_grace_period: 70s # lets in-flight renders finish (worker shutdownGraceMs = 60s)
+
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    volumes: [mongo-data:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    logging: *logging
+
+volumes:
+  media:
+  mongo-data:
+  redis-data:
+  caddy-data:
+  caddy-config:
