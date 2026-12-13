@@ -1,0 +1,17 @@
+# Overlay for running the hosted app from a laptop/home machine through a
+# Cloudflare Tunnel (no open ports, HTTPS at Cloudflare's edge). Use deploy/tunnel.sh.
+services:
+  caddy:
+    profiles: ["caddy"] # not used: Cloudflare terminates TLS
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}" # reads the 0600 credentials file owned by the host user
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "--config", "/etc/cloudflared/config.yml", "run"]
+    volumes:
+      - ./deploy/cloudflared:/etc/cloudflared:ro
+    depends_on: [server]
+    logging:
+      driver: json-file
+      options: { max-size: 20m, max-file: "5" }

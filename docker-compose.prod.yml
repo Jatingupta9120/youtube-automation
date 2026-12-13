@@ -6,7 +6,7 @@ name: shorts
 x-app: &app
   build: .
   image: shorts-app:latest
-  env_file: .env
+  env_file: ${APP_ENV_FILE:-.env}
   environment:
     MONGODB_URI: mongodb://mongo:27017/youtube_automation
     REDIS_URL: redis://redis:6379
