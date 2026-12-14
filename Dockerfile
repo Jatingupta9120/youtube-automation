@@ -20,9 +20,19 @@ RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
 # ---- runtime ----------------------------------------------------------------
 FROM node:22-bookworm-slim AS runtime
+# ffmpeg: johnvansickle static build, not Debian's package. Debian's ffmpeg (5.1 and 7.1)
+# fails with "Cannot allocate memory" on the long per-frame perspective expressions the
+# face-tracking renderer generates; this build renders them. The version check makes the
+# image fail to build (instead of reels failing to render) if the upstream release changes.
+ARG TARGETARCH
+ARG FFMPEG_VERSION=7.0.2
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl fonts-noto-core \
- && rm -rf /var/lib/apt/lists/*
+ && apt-get install -y --no-install-recommends ca-certificates curl xz-utils fontconfig fonts-noto-core \
+ && rm -rf /var/lib/apt/lists/* \
+ && curl -fsSL "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-${TARGETARCH:-amd64}-static.tar.xz" \
+    | tar -xJ --strip-components=1 -C /usr/local/bin --wildcards '*/ffmpeg' '*/ffprobe' \
+ && ffmpeg -version | head -1 | grep -q "version ${FFMPEG_VERSION}-static" \
+ || { echo "expected static ffmpeg ${FFMPEG_VERSION}; update FFMPEG_VERSION after testing reel renders" >&2; exit 1; }
 COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /uvx /usr/local/bin/
 
 ENV NODE_ENV=production \

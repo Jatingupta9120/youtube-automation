@@ -33,6 +33,13 @@ const NON_RETRYABLE_PATTERNS: RegExp[] = [
   /invalid_grant/i,
 ];
 
+/**
+ * Transient failures whose wording also matches a pattern above. YouTube's media
+ * servers answer some requests with "HTTP Error 403: Forbidden" (expired/throttled
+ * stream URLs); a fresh yt-dlp run usually succeeds, so these must be retried.
+ */
+const TRANSIENT_PATTERNS: RegExp[] = [/unable to download (video )?data: HTTP Error 403/i];
+
 export function isNonRetryable(err: unknown): boolean {
   if (err instanceof NonRetryableError) return true;
   if (err && typeof err === 'object') {
@@ -40,6 +47,7 @@ export function isNonRetryable(err: unknown): boolean {
     if (e.retryable === false || e.name === 'NonRetryableError') return true;
   }
   const message = errorMessage(err);
+  if (TRANSIENT_PATTERNS.some((re) => re.test(message))) return false;
   return NON_RETRYABLE_PATTERNS.some((re) => re.test(message));
 }
 
