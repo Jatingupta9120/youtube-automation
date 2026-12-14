@@ -92,11 +92,30 @@ export function PrivacyPolicy() {
         , including the Limited Use requirements.
       </p>
 
+      <h2>YouTube API Services</h2>
+      <p>
+        When a reel is approved for publishing, the service uploads it to YouTube using YouTube API Services. It asks
+        Google only for permission to upload videos ("youtube.upload"); it does not read your channel's videos, comments
+        or analytics. By using this feature you agree to the{' '}
+        <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">
+          YouTube Terms of Service
+        </a>
+        {' '}and Google's data use is described in the{' '}
+        <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">
+          Google Privacy Policy
+        </a>
+        . You can revoke the service's access to your YouTube account at any time in your{' '}
+        <a href="https://myaccount.google.com/permissions" target="_blank" rel="noreferrer">
+          Google account permissions
+        </a>
+        ; we then delete the stored access token within 7 days.
+      </p>
+
       <h2>Who we share it with</h2>
       <p>Only the service providers that help us run the service, and only what each one needs:</p>
       <ul>
         <li>
-          <strong>Google</strong> — sign-in.
+          <strong>Google</strong> — sign-in, and uploading approved reels to YouTube (YouTube API Services).
         </li>
         <li>
           <strong>Cloudflare</strong> — domain, secure connection (HTTPS) and network delivery.
@@ -179,6 +198,13 @@ export function TermsOfService() {
         <li>
           Downloading a video from a link must be allowed for you by the site that hosts it (for example, your own YouTube
           channel). You are responsible for that.
+        </li>
+        <li>
+          Publishing to YouTube uses YouTube API Services. By publishing through the service you agree to be bound by the{' '}
+          <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">
+          YouTube Terms of Service
+        </a>
+          .
         </li>
       </ul>
 
