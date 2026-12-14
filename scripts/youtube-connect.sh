@@ -17,7 +17,11 @@ case "$TARGET" in
   *) echo "usage: bash scripts/youtube-connect.sh site|local [client_secret.json]" >&2; exit 1 ;;
 esac
 CLIENT_JSON=${2:-}
-[ -f "$ENV_FILE" ] || { echo "Missing $ENV_FILE" >&2; exit 1; }
+if [ ! -f "$ENV_FILE" ]; then
+  # Local mode's settings start from the example (what `npm run setup` does); the site's must exist.
+  if [ "$TARGET" = local ] && [ -f .env.example ]; then cp .env.example .env && echo "Created .env from .env.example"
+  else echo "Missing $ENV_FILE" >&2; exit 1; fi
+fi
 AUTH_PORT=${AUTH_PORT:-4010} # not 4000: the local API server may be using it (Desktop clients accept any localhost port)
 
 # Replace KEY=... in $ENV_FILE, or append it.
