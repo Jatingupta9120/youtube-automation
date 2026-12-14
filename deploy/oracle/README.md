@@ -11,7 +11,18 @@ machine changes. No ports are opened on the server.
    stay $0, and idle servers are no longer reclaimed. Then Billing → Budgets → create a
    **$1 budget alert**.
 
-## 2. Server (you, in the browser)
+## 2. Server
+
+**From the laptop (recommended):** with the OCI CLI (`uv tool install --python 3.12 oci-cli`):
+
+```bash
+oci session authenticate --profile-name DEFAULT --region ap-hyderabad-1   # or ap-mumbai-1; browser login
+bash deploy/oracle/create-instance.sh                                      # creates network + server, prints the IP
+```
+
+It keeps retrying every availability domain until free ARM capacity appears. Safe to re-run.
+
+**Or in the browser:**
 
 Compute → Instances → Create instance:
 
