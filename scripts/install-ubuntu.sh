@@ -27,9 +27,15 @@ sudo apt-get update -qq
 sudo apt-get install -y -qq git curl xz-utils ca-certificates procps >/dev/null
 
 step "2/7 Docker"
-if ! have docker; then curl -fsSL https://get.docker.com | sudo sh; fi
+# A `docker` command may already exist without a working engine here (e.g. Docker Desktop's
+# Windows CLI reached through WSL interop). Install the engine unless docker already answers.
+if ! sudo docker info >/dev/null 2>&1; then
+  if ! have dockerd; then curl -fsSL https://get.docker.com | sudo sh; fi
+  sudo systemctl start docker 2>/dev/null || sudo service docker start
+fi
+getent group docker >/dev/null || sudo groupadd docker
 id -nG "$USER" | grep -qw docker || sudo usermod -aG docker "$USER"
-sudo docker info >/dev/null 2>&1 || sudo systemctl start docker 2>/dev/null || sudo service docker start
+sudo docker info >/dev/null 2>&1 || { echo "Docker isn't running. If Docker Desktop is installed, open it once (or quit it) and re-run." >&2; exit 1; }
 
 step "3/7 Node.js 22"
 if ! have node || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 20 ]; then
