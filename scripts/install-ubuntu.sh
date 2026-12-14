@@ -24,7 +24,7 @@ mkdir -p "$HOME/.local/bin"
 
 step "1/7 Basic tools"
 sudo apt-get update -qq
-sudo apt-get install -y -qq git curl xz-utils ca-certificates procps >/dev/null
+sudo apt-get install -y -qq git curl xz-utils zstd ca-certificates procps >/dev/null
 
 step "2/7 Docker"
 # A `docker` command may already exist without a working engine here (e.g. Docker Desktop's
@@ -68,6 +68,6 @@ sg docker -c "npm run setup"
 
 echo
 echo "Installed in $DIR. Starting the app: open http://localhost:5173 in your browser (Ctrl+C stops it)."
-echo "Next time: cd ~/youtube-automation && npm start"
+echo "Next time: bash ~/youtube-automation/scripts/start-local.sh"
 echo "Connect your own YouTube channel: see docs/YOUTUBE.md (bash scripts/youtube-connect.sh local <client_secret.json>)"
-exec sg docker -c "npm start"
+exec bash scripts/start-local.sh
