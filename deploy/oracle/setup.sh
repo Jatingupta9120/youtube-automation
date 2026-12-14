@@ -24,7 +24,14 @@ fi
 
 echo "== Code in $DIR"
 sudo mkdir -p "$DIR" && sudo chown "$USER" "$DIR"
-if [ ! -d "$DIR/.git" ]; then
+# Read-only deploy key (bootstrap.sh creates it and registers it on GitHub): lets later `git pull`s work.
+DEPLOY_KEY=~/.ssh/shorts_deploy
+if [ -f "$DEPLOY_KEY" ]; then
+  GIT_SSH="ssh -i $DEPLOY_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+  [ -d "$DIR/.git" ] || GIT_SSH_COMMAND="$GIT_SSH" git clone -b "$BRANCH" "git@github.com:$REPO.git" "$DIR"
+  git -C "$DIR" config core.sshCommand "$GIT_SSH"
+  git -C "$DIR" remote set-url origin "git@github.com:$REPO.git"
+elif [ ! -d "$DIR/.git" ]; then
   read -rsp "GitHub token with read access to $REPO (Enter if the repo is public): " TOKEN; echo
   URL="https://github.com/$REPO.git"
   [ -n "$TOKEN" ] && URL="https://x-access-token:$TOKEN@github.com/$REPO.git"

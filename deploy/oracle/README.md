@@ -20,7 +20,7 @@ Compute → Instances → Create instance:
 | Image | Canonical Ubuntu 24.04 |
 | Shape | Ampere → VM.Standard.A1.Flex, **4 OCPU, 24 GB memory** |
 | Networking | Default VCN, public subnet, assign a public IPv4 address |
-| SSH keys | Generate a key pair and **download the private key** |
+| SSH keys | **Paste public key**: contents of the laptop's `~/.ssh/id_ed25519.pub` |
 | Boot volume | 100 GB |
 
 "Out of capacity" is common for free ARM servers: retry later, or try another
@@ -30,19 +30,21 @@ Note the server's **public IP**.
 
 ## 3. Prepare the server (from the laptop's WSL terminal)
 
+If you pasted the laptop's `~/.ssh/id_ed25519.pub` as the instance's SSH key, no key
+argument is needed:
+
 ```bash
-chmod 600 ~/oracle.key   # the private key you downloaded (copy it into WSL first)
-scp -i ~/oracle.key deploy/oracle/setup.sh ubuntu@<ip>:
-ssh -i ~/oracle.key ubuntu@<ip> 'bash setup.sh'
+bash deploy/oracle/bootstrap.sh ubuntu@<ip>              # or add: ~/oracle.key
 ```
 
-It installs Docker, adds swap, downloads the code (asks for a GitHub token while the
-repo is private) and schedules nightly database backups.
+It creates a read-only GitHub deploy key on the server and registers it with `gh`
+(so the private repo can be cloned and pulled later), then runs `setup.sh` there:
+Docker, swap, code, nightly database backups. Safe to re-run.
 
 ## 4. Move the site
 
 ```bash
-bash deploy/oracle/migrate.sh ubuntu@<ip> ~/oracle.key
+bash deploy/oracle/migrate.sh ubuntu@<ip>                # or add: ~/oracle.key
 ```
 
 It builds the ARM image on the server first (site still up), then stops the laptop's
