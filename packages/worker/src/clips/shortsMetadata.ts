@@ -25,7 +25,7 @@ export function buildShortsTitle(raw: string): string {
 
 const normaliseTag = (t: string) => oneLine(t).replace(/^#+/, '').replace(/[,"]/g, '');
 
-export function buildShortsMetadata(clip: LeanClip): VideoMetadata {
+export function buildShortsMetadata(clip: LeanClip, defaultPrivacy: VideoMetadata['privacyStatus']): VideoMetadata {
   const review = clip.review ?? {};
 
   const hashtags = [...new Set(['Shorts', ...clip.hashtags.map(normaliseTag).map((h) => h.replace(/\s+/g, ''))])]
@@ -48,6 +48,6 @@ export function buildShortsMetadata(clip: LeanClip): VideoMetadata {
     title: buildShortsTitle(review.title || clip.title),
     description,
     tags,
-    privacyStatus: review.privacyStatus ?? 'private',
+    privacyStatus: review.privacyStatus ?? defaultPrivacy,
   };
 }

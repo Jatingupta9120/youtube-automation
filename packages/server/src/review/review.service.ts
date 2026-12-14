@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { VideoJob, enqueueStage } from '@youtube-automation/core';
+import { VideoJob, enqueueStage, loadEnv } from '@youtube-automation/core';
 import type { ApproveJobDto } from './dto/approve-job.dto.js';
 import type { RejectJobDto } from './dto/reject-job.dto.js';
 
@@ -17,7 +17,7 @@ export class ReviewService {
       title: dto.title,
       description: dto.description,
       tags: dto.tags ?? [],
-      privacyStatus: dto.privacyStatus ?? 'private',
+      privacyStatus: dto.privacyStatus ?? loadEnv().YOUTUBE_DEFAULT_PRIVACY,
     };
     job.status = 'approved';
     await job.save();

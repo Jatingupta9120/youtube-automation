@@ -13,6 +13,7 @@ import { ClipReviewDrawer, REVIEWER_KEY, defaultDescription, defaultTitle } from
 import { PipelineStepper, ProgressBar } from '../components/PipelineStepper';
 import { StatusChip } from '../components/StatusChip';
 import { usePolling } from '../hooks/usePolling';
+import { useAuth } from '../auth/AuthContext';
 
 const IN_FLIGHT_CLIP = ['pending', 'rendering', 'approved', 'uploading'];
 
@@ -24,6 +25,7 @@ export function ReelJobDetail() {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const defaultPrivacy = useAuth().config?.youtubeDefaultPrivacy ?? 'private';
 
   async function refresh() {
     if (!id) return;
@@ -80,7 +82,7 @@ export function ReelJobDetail() {
           title: defaultTitle(clip),
           description: defaultDescription(clip),
           tags: clip.hashtags.map((h) => h.replace(/^#/, '')),
-          privacyStatus: 'private',
+          privacyStatus: defaultPrivacy,
           reviewedBy: reviewer,
         });
       } catch (e) {

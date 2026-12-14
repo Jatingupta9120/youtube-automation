@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { clipsApi, formatDuration, type Clip, type ClipJob, type PrivacyStatus } from '../api/clips';
 import { StatusChip } from './StatusChip';
+import { useAuth } from '../auth/AuthContext';
 import { scoreTone } from './ClipCard';
 
 export const REVIEWER_KEY = 'reels.reviewer';
@@ -30,7 +31,8 @@ export function ClipReviewDrawer({
   const [title, setTitle] = useState(clip.review?.title ?? defaultTitle(clip));
   const [description, setDescription] = useState(clip.review?.description ?? defaultDescription(clip));
   const [tags, setTags] = useState((clip.review?.tags ?? clip.hashtags.map((h) => h.replace(/^#/, ''))).join(', '));
-  const [privacy, setPrivacy] = useState<PrivacyStatus>(clip.review?.privacyStatus ?? 'private');
+  const defaultPrivacy = useAuth().config?.youtubeDefaultPrivacy ?? 'private';
+  const [privacy, setPrivacy] = useState<PrivacyStatus>(clip.review?.privacyStatus ?? defaultPrivacy);
   const [reviewer, setReviewer] = useState(() => localStorage.getItem(REVIEWER_KEY) ?? '');
   const [hook, setHook] = useState(clip.hook);
   const [start, setStart] = useState(clip.startSec.toFixed(1));

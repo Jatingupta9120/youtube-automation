@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { VideoJob } from '@youtube-automation/core';
+import { VideoJob, loadEnv } from '@youtube-automation/core';
 import { YoutubeClient } from '../youtube/client.js';
 
 @Injectable()
@@ -27,7 +27,7 @@ export class UploadStageProcessor {
       title: job.review.title,
       description: job.review.description ?? undefined,
       tags: job.review.tags ?? undefined,
-      privacyStatus: job.review.privacyStatus ?? 'private',
+      privacyStatus: job.review.privacyStatus ?? loadEnv().YOUTUBE_DEFAULT_PRIVACY,
     });
 
     job.youtube = { videoId, uploadedAt: new Date() };

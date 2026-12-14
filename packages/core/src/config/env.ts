@@ -88,6 +88,8 @@ const envSchema = z.object({
   YOUTUBE_CLIENT_SECRET: z.string().default(''),
   YOUTUBE_REDIRECT_URI: z.string().default('http://localhost:4000/oauth2callback'),
   YOUTUBE_REFRESH_TOKEN: z.string().default(''),
+  /** Privacy a reel/video gets when the reviewer doesn't pick one (and the dashboard's preselected choice). */
+  YOUTUBE_DEFAULT_PRIVACY: z.enum(['private', 'unlisted', 'public']).default('private'),
 
   // --- Clip (reels) pipeline -------------------------------------------------
   /** Root for sources, transcripts, renders. Shared by server (uploads) and worker. */

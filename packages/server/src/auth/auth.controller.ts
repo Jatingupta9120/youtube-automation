@@ -46,6 +46,7 @@ export class AuthController {
       billing: env.APP_MODE === 'saas' && isBillingConfigured(),
       proPriceLabel: env.PRO_PRICE_LABEL || env.RAZORPAY_PRO_PRICE_LABEL,
       plans: isSaas() ? [getPlan('free'), getPlan('pro')].map(publicPlan) : [],
+      youtubeDefaultPrivacy: env.YOUTUBE_DEFAULT_PRIVACY,
       legal: { businessName: env.LEGAL_BUSINESS_NAME, supportEmail: env.SUPPORT_EMAIL, country: env.LEGAL_COUNTRY },
     };
   }

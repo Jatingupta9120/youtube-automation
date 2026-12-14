@@ -266,7 +266,7 @@ export class ClipsService {
       title: dto.title.trim(),
       description: dto.description,
       tags: dto.tags?.map((t) => t.trim()).filter(Boolean) ?? [],
-      privacyStatus: dto.privacyStatus ?? 'private',
+      privacyStatus: dto.privacyStatus ?? loadEnv().YOUTUBE_DEFAULT_PRIVACY,
       reviewedBy: dto.reviewedBy,
       reviewedAt: new Date(),
     };

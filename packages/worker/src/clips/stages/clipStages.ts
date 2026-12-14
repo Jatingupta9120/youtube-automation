@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ensureDir, mediaPaths, type ClipQueuePayload, type StoredAsset } from '@youtube-automation/core';
+import { ensureDir, loadEnv, mediaPaths, type ClipQueuePayload, type StoredAsset } from '@youtube-automation/core';
 import { backoffFor, CLIP_PIPELINE_CONFIG, type ClipPipelineConfig } from '../clipConfig.js';
 import { CLIP_PROVIDERS, type ClipProviderRegistry } from '../clipProviders.js';
 import { ClipJobStore } from '../clipJobStore.js';
@@ -180,7 +180,7 @@ export class UploadStage {
       if (!clip.video) throw new NonRetryableError('Clip has no rendered video to upload');
       const storage = this.providers.storage(job.providerConfig.storage);
       const body = await storage.openRead(clip.video);
-      const meta = buildShortsMetadata(clip);
+      const meta = buildShortsMetadata(clip, loadEnv().YOUTUBE_DEFAULT_PRIVACY);
       this.logger.log(`Uploading clip ${index + 1} of job ${jobId} to YouTube as "${meta.title}"`);
       const { videoId } = await this.youtube.uploadStream({ ...meta, body });
 

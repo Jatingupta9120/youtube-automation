@@ -1,4 +1,5 @@
 import type { RazorpayCheckoutOptions, RazorpaySuccess } from './razorpayCheckout';
+import type { PrivacyStatus } from './clips';
 export interface PlanInfo {
   id: 'free' | 'pro';
   label: string;
@@ -15,6 +16,7 @@ export interface AppConfig {
   billing: boolean;
   proPriceLabel: string;
   plans: PlanInfo[];
+  youtubeDefaultPrivacy: PrivacyStatus;
   legal: LegalInfo;
 }
 
